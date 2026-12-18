@@ -2,9 +2,12 @@
 
 Examples::
 
-    vnkit check --root .
-    vnkit text export-csv --data game/data --out translations.csv
-    vnkit text import-csv translations.csv --data game/data
+    vnkit check --root . [--check-fonts]
+    vnkit text export-csv --data game/data --out translations.csv [--meta game/data/text_meta.json]
+    vnkit text import-csv translations.csv --data game/data [--strict]
+    vnkit ui check --ui game/assets/ui [--default-locale ja] [--grid 1x3]
+    vnkit ui sheet --ui game/assets/ui --locale ko --out build/ui_sheet_ko.png [--include-diff]
+    vnkit check-fonts --data game/data --fonts game/assets/fonts
     vnkit inspect-image build/captures/title.png --json
     vnkit compare-images ref.png actual.png --diff-out diff.png
     vnkit extract-xp3 game.xp3 extracted/
@@ -19,8 +22,8 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from . import __version__, check, imagediff
-from .texttable import export_csv, import_csv
+from . import __version__, check, fontcheck, imagediff, uiassets
+from .texttable import export_csv, import_csv, load_tables
 from .xp3 import XP3Error, extract_xp3, pack_directory
 
 
@@ -31,9 +34,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     # check
-    p = sub.add_parser("check", help="Validate project.godot, JSON data, locale text tables and optional manifest.")
+    p = sub.add_parser("check", help="Validate project.godot, JSON data, locale text tables, UI overrides and fonts.")
     p.add_argument("--root", default=".", help="Project root (default: current directory).")
     p.add_argument("--default-locale", default="", help="Primary locale used for completeness checks.")
+    p.add_argument("--check-fonts", action="store_true", help="Fail if any text character is missing from bundled fonts.")
+    p.add_argument("--fonts", help="Optional font file or directory override (default: game/assets/fonts).")
     p.add_argument("--json", action="store_true", help="Emit structured JSON diagnostics.")
     p.set_defaults(func=_cmd_check)
 
@@ -44,11 +49,47 @@ def build_parser() -> argparse.ArgumentParser:
     pe.add_argument("--data", required=True, help="Game data folder containing text/.")
     pe.add_argument("--out", required=True, help="CSV file to write.")
     pe.add_argument("--locales", help="Comma-separated locale order (default: all tables, ja first).")
+    pe.add_argument("--meta", help="Optional text metadata JSON (default: auto-loads <data>/text_meta.json if present).")
     pe.set_defaults(func=_cmd_text_export)
     pi = text_sub.add_parser("import-csv", help="Import edited CSV cells back into locale tables.")
     pi.add_argument("csv")
     pi.add_argument("--data", required=True, help="Game data folder containing text/.")
+    pi.add_argument("--strict", action="store_true", help="Reject unknown IDs and placeholder mismatches against primary locale.")
+    pi.add_argument("--default-locale", default="", help="Primary locale for --strict checks.")
+    pi.add_argument("--check-pauses", action="store_true", help="Under --strict, also require [w]/[wc] pause tag counts to match.")
     pi.set_defaults(func=_cmd_text_import)
+
+    # ui
+    p = sub.add_parser("ui", help="Validate localized UI images and build visual comparison sheets.")
+    ui_sub = p.add_subparsers(dest="ui_command", required=True)
+    pu_c = ui_sub.add_parser("check", help="Check localized UI PNG overrides for size, alpha and optional frame parity.")
+    pu_c.add_argument("--ui", default="game/assets/ui", help="UI asset root directory (default: game/assets/ui).")
+    pu_c.add_argument("--default-locale", default="", help="Primary locale folder name (if using per-locale subdirs).")
+    pu_c.add_argument("--locales", help="Optional comma-separated known locale directory names.")
+    pu_c.add_argument("--grid", help="Optional uniform frame grid '<cols>x<rows>' (e.g. '1x3' for 3-state vertical strip).")
+    pu_c.add_argument("--json", action="store_true", help="Emit structured JSON diagnostics.")
+    pu_c.set_defaults(func=_cmd_ui_check)
+
+    pu_s = ui_sub.add_parser("sheet", help="Generate a checkerboard side-by-side comparison PNG sheet for a locale.")
+    pu_s.add_argument("--ui", default="game/assets/ui", help="UI asset root directory (default: game/assets/ui).")
+    pu_s.add_argument("--locale", required=True, help="Target locale to compare against base/default-locale images.")
+    pu_s.add_argument("--out", required=True, help="Output PNG path for the comparison sheet.")
+    pu_s.add_argument("--default-locale", default="", help="Primary locale folder name (if using per-locale subdirs).")
+    pu_s.add_argument("--locales", help="Optional comma-separated known locale directory names.")
+    pu_s.add_argument("--max-width", type=int, default=480, help="Max display width per image cell (default: 480).")
+    pu_s.add_argument("--max-height", type=int, default=240, help="Max display height per image cell (default: 240).")
+    pu_s.add_argument("--include-diff", action="store_true", help="Add a 3rd column highlighting changed pixels.")
+    pu_s.add_argument("--grid", help="Optional uniform frame grid '<cols>x<rows>' for status badges.")
+    pu_s.add_argument("--json", action="store_true", help="Emit structured JSON summary.")
+    pu_s.set_defaults(func=_cmd_ui_sheet)
+
+    # check-fonts
+    p = sub.add_parser("check-fonts", help="Check bundled TTF/OTF/TTC glyph coverage against text/<locale>.json tables.")
+    p.add_argument("--data", default="game/data", help="Game data directory containing text/ (default: game/data).")
+    p.add_argument("--fonts", default="game/assets/fonts", help="Bundled font file or directory (default: game/assets/fonts).")
+    p.add_argument("--locales", help="Optional comma-separated locales to check.")
+    p.add_argument("--json", action="store_true", help="Emit structured JSON diagnostics.")
+    p.set_defaults(func=_cmd_check_fonts)
 
     # inspect-image
     p = sub.add_parser("inspect-image", help="Check PNG screenshot dimensions and reject blank/uniform captures.")
@@ -84,8 +125,20 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _parse_csv_list(raw: str | None) -> list[str] | None:
+    if not raw:
+        return None
+    items = [item.strip() for item in raw.split(",") if item.strip()]
+    return items or None
+
+
 def _cmd_check(args: argparse.Namespace) -> int:
-    report = check.check_project(Path(args.root), default_locale=args.default_locale)
+    report = check.check_project(
+        Path(args.root),
+        default_locale=args.default_locale,
+        check_fonts=bool(args.check_fonts),
+        fonts_dir=Path(args.fonts) if args.fonts else None,
+    )
     if args.json:
         print(json.dumps({"ok": report.ok, **asdict(report)}, ensure_ascii=False))
         return int(not report.ok)
@@ -98,6 +151,8 @@ def _cmd_check(args: argparse.Namespace) -> int:
         f"{stats.get('json_files', 0)} json, {stats.get('locales', 0)} locales, "
         f"{stats.get('text_keys', 0)} text keys, {stats.get('manifest_assets', 0)} manifest assets"
     )
+    if stats.get("ui_pairs", 0):
+        summary += f", {stats['ui_pairs']} ui pairs"
     if report.errors:
         print(f"check failed: {len(report.errors)} error(s), {len(report.warnings)} warning(s) ({summary})")
         return 1
@@ -106,15 +161,99 @@ def _cmd_check(args: argparse.Namespace) -> int:
 
 
 def _cmd_text_export(args: argparse.Namespace) -> int:
-    locales = [loc.strip() for loc in args.locales.split(",") if loc.strip()] if args.locales else None
-    counts = export_csv(Path(args.data), Path(args.out), locales)
+    locales = _parse_csv_list(args.locales)
+    meta_path = Path(args.meta) if args.meta else None
+    counts = export_csv(Path(args.data), Path(args.out), locales, meta_path=meta_path)
     print(f"exported -> {args.out} (" + ", ".join(f"{k}: {v}" for k, v in counts.items()) + ")")
     return 0
 
 
 def _cmd_text_import(args: argparse.Namespace) -> int:
-    updated = import_csv(Path(args.csv), Path(args.data))
+    updated = import_csv(
+        Path(args.csv),
+        Path(args.data),
+        strict=bool(args.strict),
+        default_locale=args.default_locale,
+        check_pauses=bool(args.check_pauses),
+    )
     print("imported: " + ", ".join(f"{k}: {v} cells updated" for k, v in updated.items()))
+    return 0
+
+
+def _cmd_ui_check(args: argparse.Namespace) -> int:
+    grid = uiassets.parse_grid(args.grid)
+    report = uiassets.check_ui_assets(
+        Path(args.ui),
+        default_locale=args.default_locale,
+        locales=_parse_csv_list(args.locales),
+        grid=grid,
+    )
+    if args.json:
+        print(json.dumps({"ok": report.ok, **asdict(report)}, ensure_ascii=False))
+        return int(not report.ok)
+    for warning in report.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    for error in report.errors:
+        print(f"error: {error}", file=sys.stderr)
+    if report.errors:
+        print(
+            f"ui check failed: {len(report.errors)} error(s), {len(report.warnings)} warning(s) "
+            f"({report.checked_pairs} pairs)"
+        )
+        return 1
+    print(f"ui check ok: {len(report.warnings)} warning(s) ({report.checked_pairs} pairs)")
+    return 0
+
+
+def _cmd_ui_sheet(args: argparse.Namespace) -> int:
+    grid = uiassets.parse_grid(args.grid)
+    summary = uiassets.build_comparison_sheet(
+        Path(args.ui),
+        args.locale,
+        Path(args.out),
+        default_locale=args.default_locale,
+        locales=_parse_csv_list(args.locales),
+        max_width=args.max_width,
+        max_height=args.max_height,
+        include_diff=bool(args.include_diff),
+        grid=grid,
+    )
+    if args.json:
+        print(json.dumps({"ok": summary["errors"] == 0, **summary}, ensure_ascii=False))
+    else:
+        print(
+            f"sheet -> {summary['out']} ({summary['count']} pairs, "
+            f"{summary['width']}x{summary['height']}, "
+            f"{summary['errors']} error(s), {summary['warnings']} warning(s))"
+        )
+    return 0
+
+
+def _cmd_check_fonts(args: argparse.Namespace) -> int:
+    tables = load_tables(Path(args.data))
+    if not tables:
+        raise FileNotFoundError(f"no locale tables found under {Path(args.data) / 'text'}")
+    report = fontcheck.check_font_coverage(
+        tables,
+        Path(args.fonts),
+        locales=_parse_csv_list(args.locales),
+    )
+    if args.json:
+        print(json.dumps({"ok": report.ok, **asdict(report)}, ensure_ascii=False))
+        return int(not report.ok)
+    for warning in report.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    for error in report.errors:
+        print(f"error: {error}", file=sys.stderr)
+    for loc, items in sorted(report.missing_by_locale.items()):
+        sample = ", ".join(f"{m['codepoint']} '{m['char']}' ({m['sample_key']})" for m in items[:8])
+        more = "" if len(items) <= 8 else f" (+{len(items) - 8})"
+        print(f"error: fonts[{loc}]: {len(items)} missing glyph(s): {sample}{more}", file=sys.stderr)
+    if not report.ok:
+        total_missing = sum(len(v) for v in report.missing_by_locale.values())
+        print(f"font check failed: {total_missing} missing glyph(s), {len(report.errors)} error(s)")
+        return 1
+    print(f"font check ok: {len(report.fonts_by_locale)} locale(s) covered")
     return 0
 
 

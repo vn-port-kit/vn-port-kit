@@ -16,6 +16,7 @@ from any scene under `game/`.
   - `setup(text_dir, locales = PackedStringArray(), default_locale = "")`: loads `<text_dir>/<locale>.json` flat `{id: string}` maps. Empty `locales` auto-discovers `*.json`.
   - `set_locale(loc) -> bool`, `get_locale()`, `available_locales()`, `default_locale()`, signal `locale_changed(locale)`.
   - `text(id, loc = "") -> String`, `has(id, loc = "") -> bool`, `var_defaults() -> Dictionary` (`__var.<key>` entries), `missing_ids() -> PackedStringArray`.
+  - Localized UI/asset resolution (uses `ResourceLoader.exists()` for exported `.pck` safety): `setup_ui_assets(ui_dir)`, `resolve_asset(rel_path, loc = "", base_dir = "")`, `has_asset(...)`, `load_texture(...)` — checks `<ui_dir>/<locale>/<rel>` → `<ui_dir>/<default_locale>/<rel>` → `<ui_dir>/<rel>`.
 - **`VNText`** (`addons/vnkit/vn_text.gd`)
   - Neutral markup: `[br]`, `[w=300]` / `[w]`, `[wc]`, `[ruby=reading]base[/ruby]`, `[b]`, `[i]`, `[color=#rrggbb]`, `[size=32]`, `[name]`, `[var=key]`, `\[`/`\]`, `[lb]`/`[rb]`/`[bs]`.
   - `VNText.resolve(markup, vars)`: interpolates variables safely (escapes brackets, strips `.0` on whole JSON floats).
@@ -25,7 +26,9 @@ from any scene under `game/`.
   - Exports: `ruby_scale` (default `0.5`), `ruby_color` (alpha `0` = inherit `default_color`), `ruby_gap` (`2.0`).
   - Give the parent container top margin `label.ruby_pad()` and keep `clip_contents = false`; call `label.refresh_spacing()` after changing `normal_font_size` or `ruby_gap`. Ruby height and glyph advance follow `normal_font_size` (avoid nesting `[ruby]` inside `[size=N]` overrides).
 - **`VNFonts`** (`addons/vnkit/vn_fonts.gd`)
-  - `VNFonts.sans(locale, weight = 400)`, `VNFonts.serif(locale, weight = 500)`, `VNFonts.mono(weight = 400)`.
+  - `VNFonts.sans(locale, weight = 400, use_cache = true)`, `VNFonts.serif(locale, weight = 500, use_cache = true)`, `VNFonts.mono(weight = 400, use_cache = true)`.
+  - Built-in cache reuses live `SystemFont` instances across locale switches (avoiding stale TextServer RIDs); `VNFonts.clear_cache()` releases cached fonts (called automatically by `PortKit._exit_tree()`).
+  - `VNFonts.missing_chars(font, text) -> PackedStringArray` checks runtime OS glyph coverage via `Font.has_char()`.
   - Normalizes BCP-47 locales (`ja`, `ko`, `zh`, `zh-Hant`/`zh_TW`/`zh_HK`, `en`). Bundle licensed fonts under `game/assets/fonts/` for pixel-identical typography.
 
 ### Storage, Saves & Profile
@@ -47,13 +50,14 @@ from any scene under `game/`.
 ### Audio, RNG & Logging
 
 - **`VNAudio`** (`addons/vnkit/vn_audio.gd`)
-  - Add as a child node; creates `BGM`, `BGS`, `SE`, `Voice` buses under `Master`.
+  - Add as a child node; creates `BGM`, `BGS`, `SE`, `Voice` buses under `Master`. Cleans up active tweens, players and stream references automatically on `_exit_tree()` / `cleanup()`.
   - `set_bus_volume(bus_name, linear_0_to_1)` / `get_bus_volume(bus_name)`.
-  - `play_bgm(stream, id = "", loop = true, fade = 0.5, vol = 1.0, loop_offset = 0.0)`, `stop_bgm(fade = 0.5)`, `current_bgm()`.
-  - `play_bgs(stream, id = "", fade = 0.5, vol = 1.0, loop_offset = 0.0)`, `stop_bgs(fade = 0.5)`, `current_bgs()`.
-  - `play_se(stream, vol = 1.0, pitch = 1.0) -> AudioStreamPlayer`, `stop_all_se()`.
+  - `play_bgm(stream, id = "", loop = true, fade = 0.5, vol = 1.0, loop_offset = 0.0, from_position = 0.0)`, `fade_bgm(vol, fade)`, `stop_bgm(fade = 0.5)`, `current_bgm()`, `is_bgm_playing()`, `bgm_position()`.
+  - `play_bgs(stream, id = "", fade = 0.5, vol = 1.0, loop_offset = 0.0, from_position = 0.0)`, `fade_bgs(vol, fade)`, `stop_bgs(fade = 0.5)`, `current_bgs()`, `is_bgs_playing()`, `bgs_position()`.
+  - One-shot SE pool: `play_se(stream, vol = 1.0, pitch = 1.0) -> AudioStreamPlayer`, `stop_all_se(fade = 0.0)`.
+  - Managed buffer/channel SE: `play_se_channel(channel, stream, id = "", loop = false, fade = 0.0, vol = 1.0, pitch = 1.0, loop_offset = 0.0, from_position = 0.0, bus = "SE")`, `set_se_channel_volume(channel, vol, fade)`, `set_se_channel_pitch(channel, pitch)`, `stop_se_channel(channel, fade)`, `is_se_channel_playing(channel = "")`, `se_channel_id(channel)`, `se_channel_position(channel)`, `active_se_channels()`.
   - `play_voice(stream, channel = "default", vol = 1.0)`, `stop_voice(channel = "")`, `is_voice_playing(channel = "")`. Pass distinct channel names for simultaneous/chorus voices and `vol` for per-character voice volume multipliers.
-  - `export_state() -> Dictionary`, `stop_all()`.
+  - Full state snapshot/restore: `export_state() -> Dictionary` (includes BGM/BGS/SE channel positions & loop settings), `restore_state(state, resolver, fade = 0.0, restore_position = true)` where `resolver(kind, id) -> AudioStream`, `stop_all()`, `cleanup()`.
 - **`VNRNG`** (`addons/vnkit/vn_rng.gd`): `seed_rng`, `next_u32`, `randf`, `range_int`, `chance`, `pick`, serialisable `state`.
 - **`VNLog`** (`addons/vnkit/vn_log.gd`): `info`, `warn`, `error`, `error_count`, `reset_errors`.
 
@@ -78,7 +82,10 @@ func port_smoke(runner: PortSmokeRunner) -> void:
 - `wants_case(name) -> bool`
 - `heartbeat(timeout_sec := 180.0)` — extends watchdog during long runs
 - `assert_true`, `assert_false`, `assert_eq`, `fail`, `pass_case(name)`
+- `await runner.wait_frames(n := 1)`, `await runner.wait_seconds(sec)`, `await runner.wait_until(predicate, timeout_sec := 5.0, message := "") -> bool`
+- `await runner.press_action(action)`, `await runner.press_key(keycode)`, `await runner.click(pos)`
 - `await runner.capture(name, settle_sec := 0.12)` — captures GPU viewport PNG when `--capture-dir` is active (no-op in headless `--smoke`)
+- `await runner.capture_when(name, predicate, timeout_sec := 5.0, settle_sec := 0.12)` — waits for `predicate` in both headless and GPU runs, then captures
 
 ---
 
@@ -88,9 +95,12 @@ Standard library only at runtime (Python 3.11+, run via `uv run --project tools 
 
 | Command | Purpose |
 | --- | --- |
-| `vnkit check [--root .] [--default-locale ja] [--json]` | Checks `project.godot` main scene, `res://original/` isolation, duplicate-key-free JSON in `game/data/`, neutral markup & locale completeness in `game/data/text/`, and optional `manifest.json` files. |
-| `vnkit text export-csv --data game/data --out sheet.csv [--locales ja,ko,en]` | Exports all locale JSON tables into one translation CSV. |
-| `vnkit text import-csv sheet.csv --data game/data` | Merges non-empty CSV cells back into `text/<locale>.json` (empty cells never erase existing translations). |
+| `vnkit check [--root .] [--default-locale ja] [--check-fonts] [--fonts <path>] [--json]` | Checks `project.godot`, macOS `export_presets.cfg` non-ASCII risks, `res://original/` isolation, duplicate-key-free JSON in `game/data/`, neutral markup, suspicious chars (`U+FFFD`/PUA) & locale completeness in `game/data/text/`, optional `manifest.json`, localized UI PNG overrides under `game/assets/ui/`, and optional bundled font `cmap` coverage under `game/assets/fonts/`. |
+| `vnkit text export-csv --data game/data --out sheet.csv [--locales ja,ko,en] [--meta game/data/text_meta.json]` | Exports all locale JSON tables into one translation CSV (auto-includes `source,speaker,context` columns when `text_meta.json` or `--meta` is present). |
+| `vnkit text import-csv sheet.csv --data game/data [--strict] [--check-pauses]` | Atomically validates duplicate IDs and markup syntax, then merges non-empty CSV cells back into `text/<locale>.json` (`--strict` also enforces known IDs and placeholder parity). |
+| `vnkit ui check --ui game/assets/ui [--default-locale ja] [--grid 1x3] [--json]` | Checks localized UI PNGs (`ui/<locale>/...` or `ui/<base> + ui/<locale>/...`) for exact dimensions, non-blank output, alpha-flattening regressions, and optional grid frames. |
+| `vnkit ui sheet --ui game/assets/ui --locale ko --out sheet.png [--include-diff] [--json]` | Renders a checkerboard-backed `[original \| localized \| diff]` contact sheet PNG for visual review. |
+| `vnkit check-fonts --data game/data --fonts game/assets/fonts [--locales ja,ko] [--json]` | Inspects bundled TTF/OTF/TTC `cmap` coverage against rendered text (including ruby readings) in `text/<locale>.json`. |
 | `vnkit inspect-image <png> [--allow-uniform] [--json]` | Decodes PNG (stdlib only) and verifies non-blank rendered dimensions. |
 | `vnkit compare-images <ref.png> <actual.png> [--max-mae N] [--diff-out diff.png] [--json]` | Computes pixel MAE, RMSE, diff ratio, similarity and optional diff PNG. |
 | `vnkit extract-xp3 <archive.xp3> <out_dir>` | Stream-extracts a standard unencrypted KiriKiri XP3 archive. |
@@ -114,5 +124,9 @@ Standard library only at runtime (Python 3.11+, run via `uv run --project tools 
   natively (transcode WMA/ADPCM/HCA/Opus in your converter). Stock Godot 4
   `VideoStreamPlayer` plays Ogg Theora (`.ogv`).
 - **macOS & Windows exports**: `./scripts/export.sh` reads export paths from
-  `export_presets.cfg` and builds universal macOS `.zip` + x64 Windows `.exe`
-  (set `PORT_TARGETS="macos"` or `PORT_TARGETS="windows"` to build one target).
+  `export_presets.cfg`, supports both `.zip` archives and uncompressed `.app`
+  bundles (set `export_path="build/macos/Title.app"` or `PORT_MACOS_FORMAT=app`),
+  verifies `codesign --verify --deep --strict` and warns on non-ASCII bundle
+  names on macOS (`PORT_STRICT_EXPORT=1` turns warnings into errors), and builds
+  x64 Windows `.exe` (set `PORT_TARGETS="macos"` or `PORT_TARGETS="windows"` to
+  build one target).

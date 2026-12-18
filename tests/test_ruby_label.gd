@@ -66,4 +66,6 @@ func test_ruby_label_spacing_and_default_color() -> void:
 	assert_eq(label._resolved_ruby_color(), Color("#112233"))
 	label.ruby_color = Color("#ff00aa")
 	assert_eq(label._resolved_ruby_color(), Color("#ff00aa"))
+	# Stale/invalid font RIDs fall back cleanly without TextServer errors.
+	assert_almost_eq(label._glyph_advance({"font": RID(), "glyph_index": 1}, 24), 24.0, 0.01)
 	label.free()

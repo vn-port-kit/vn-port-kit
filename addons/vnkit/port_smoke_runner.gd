@@ -85,6 +85,116 @@ static func _values_equal(a: Variant, b: Variant) -> bool:
 	return false
 
 
+## Waits [param frames] process frames on the active [SceneTree].
+func wait_frames(frames: int = 1) -> void:
+	if tree == null:
+		return
+	var count: int = maxi(1, frames)
+	for _i in range(count):
+		await tree.process_frame
+
+
+## Waits [param seconds] real wall-clock seconds (ignoring `Engine.time_scale`).
+func wait_seconds(seconds: float) -> void:
+	if tree == null or seconds <= 0.0:
+		return
+	heartbeat()
+	await tree.create_timer(seconds, true, false, true).timeout
+
+
+## Polls [param predicate] every [param poll_frames] frames until it returns `true`
+## or [param timeout_sec] elapses. Records a failure and returns `false` on timeout.
+func wait_until(predicate: Callable, timeout_sec: float = 5.0, message: String = "", poll_frames: int = 1) -> bool:
+	if not predicate.is_valid():
+		fail("wait_until: invalid predicate")
+		return false
+	if tree == null:
+		var ok_now: bool = bool(predicate.call())
+		if not ok_now:
+			fail(message if message != "" else "wait_until: predicate false without SceneTree")
+		return ok_now
+	heartbeat()
+	var timeout_ms: int = maxi(0, int(round(timeout_sec * 1000.0)))
+	var deadline: int = Time.get_ticks_msec() + timeout_ms
+	var last_beat: int = Time.get_ticks_msec()
+	var step: int = maxi(1, poll_frames)
+	while true:
+		if bool(predicate.call()):
+			return true
+		var now: int = Time.get_ticks_msec()
+		if now >= deadline:
+			fail(message if message != "" else "wait_until timed out after %.2fs" % timeout_sec)
+			return false
+		if now - last_beat >= 1000:
+			heartbeat()
+			last_beat = now
+		for _i in range(step):
+			await tree.process_frame
+	return false
+
+
+## Waits until [param predicate] becomes `true`, then captures `<capture_dir>/<name>.png`.
+## Still waits for [param predicate] during headless `--smoke` so test timing stays identical.
+func capture_when(name: String, predicate: Callable, timeout_sec: float = 5.0, settle_sec: float = 0.12, message: String = "") -> String:
+	var wait_msg: String = message if message != "" else "capture_when(%s): condition timed out after %.2fs" % [name, timeout_sec]
+	var ready: bool = await wait_until(predicate, timeout_sec, wait_msg)
+	if not ready:
+		return ""
+	return await capture(name, settle_sec)
+
+
+## Sends a synthetic input action press and release through [Input].
+func press_action(action: String, hold_frames: int = 1) -> void:
+	var down := InputEventAction.new()
+	down.action = action
+	down.pressed = true
+	Input.parse_input_event(down)
+	await wait_frames(maxi(1, hold_frames))
+	var up := InputEventAction.new()
+	up.action = action
+	up.pressed = false
+	Input.parse_input_event(up)
+	await wait_frames(1)
+
+
+## Sends a synthetic key press and release through [Input].
+func press_key(keycode: Key, hold_frames: int = 1) -> void:
+	var down := InputEventKey.new()
+	down.keycode = keycode
+	down.physical_keycode = keycode
+	down.pressed = true
+	Input.parse_input_event(down)
+	await wait_frames(maxi(1, hold_frames))
+	var up := InputEventKey.new()
+	up.keycode = keycode
+	up.physical_keycode = keycode
+	up.pressed = false
+	Input.parse_input_event(up)
+	await wait_frames(1)
+
+
+## Sends a synthetic mouse click at viewport coordinates [param position].
+func click(position: Vector2, button: MouseButton = MOUSE_BUTTON_LEFT, hold_frames: int = 1) -> void:
+	var move := InputEventMouseMotion.new()
+	move.position = position
+	move.global_position = position
+	Input.parse_input_event(move)
+	var down := InputEventMouseButton.new()
+	down.button_index = button
+	down.position = position
+	down.global_position = position
+	down.pressed = true
+	Input.parse_input_event(down)
+	await wait_frames(maxi(1, hold_frames))
+	var up := InputEventMouseButton.new()
+	up.button_index = button
+	up.position = position
+	up.global_position = position
+	up.pressed = false
+	Input.parse_input_event(up)
+	await wait_frames(1)
+
+
 ## Captures the live GPU viewport to `<capture_dir>/<name>.png` when launched
 ## via `scripts/capture.sh` (`--capture-dir=...`). No-op during headless smoke.
 func capture(name: String, settle_sec: float = 0.12) -> String:

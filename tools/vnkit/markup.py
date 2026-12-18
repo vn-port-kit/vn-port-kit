@@ -55,3 +55,41 @@ def signature(text: str) -> tuple[Counter[str], Counter[str]]:
     """Returns `(variables, pauses)` after syntax validation."""
     info = inspect(text)
     return info.variables, info.pauses
+
+
+def rendered_text(text: str) -> str:
+    """Extracts characters rendered on screen (including ruby readings, excluding markup syntax)."""
+    parts: list[str] = []
+    pos = 0
+    for match in re.finditer(r"\\[\[\]]|\[([^\[\]]*)\]", text):
+        if match.start() > pos:
+            parts.append(text[pos:match.start()])
+        raw = match.group(0)
+        token = match.group(1)
+        if token is None:
+            # Escaped bracket (`\[` or `\]`) renders literally.
+            parts.append(raw[1:])
+        else:
+            name, has_eq, value = token.partition("=")
+            if token == "br":
+                parts.append("\n")
+            elif token == "lb":
+                parts.append("[")
+            elif token == "rb":
+                parts.append("]")
+            elif token == "bs":
+                parts.append("\\")
+            elif name == "ruby" and has_eq and value:
+                # Ruby reading is also rendered visually and must be covered by fonts.
+                parts.append(value)
+            elif (
+                token in ("name", "b", "/b", "i", "/i", "/color", "/ruby", "/size", "wc", "w")
+                or (name in ("var", "color", "size", "w") and has_eq)
+            ):
+                pass
+            else:
+                parts.append(raw)
+        pos = match.end()
+    if pos < len(text):
+        parts.append(text[pos:])
+    return "".join(parts)

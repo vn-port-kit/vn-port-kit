@@ -143,3 +143,63 @@ def test_export_csv_rejects_empty_locales_list(tmp_path):
     data = _make_data(tmp_path)
     with pytest.raises(ValueError, match="locales"):
         texttable.export_csv(data, tmp_path / "out.csv", locales=[])
+
+
+def test_export_csv_includes_context_metadata_sidecar(tmp_path):
+    data = _make_data(tmp_path)
+    meta = data / "text_meta.json"
+    meta.write_text(json.dumps({
+        "t_0001": {
+            "file": "scene01.ks",
+            "line": 42,
+            "label": "*intro",
+            "speaker": "アリス",
+            "context": "morning greeting",
+            "note": "polite",
+        }
+    }, ensure_ascii=False), encoding="utf-8")
+
+    out = tmp_path / "with_meta.csv"
+    texttable.export_csv(data, out)
+    with out.open(encoding="utf-8", newline="") as fh:
+        rows = list(csv.reader(fh))
+    assert rows[0] == ["id", "source", "speaker", "context", "ja", "en", "ko", "note"]
+    by_id = {row[0]: row for row in rows[1:]}
+    assert by_id["t_0001"][1] == "scene01.ks:42 *intro"
+    assert by_id["t_0001"][2] == "アリス"
+    assert by_id["t_0001"][3] == "morning greeting"
+    assert by_id["t_0001"][-1] == "polite"
+
+    # Re-importing ignores metadata columns cleanly.
+    assert texttable.import_csv(out, data, strict=True) == {"ja": 0, "en": 0, "ko": 0}
+
+
+def test_import_csv_rejects_duplicate_ids_bad_markup_and_strict_violations_atomically(tmp_path):
+    data = _make_data(tmp_path)
+    before_ko = (data / "text" / "ko.json").read_text(encoding="utf-8")
+
+    # Duplicate ID row rejected before any file is modified.
+    dup = tmp_path / "dup.csv"
+    dup.write_text("id,ko\nt_0001,하나\nt_0001,둘\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate id"):
+        texttable.import_csv(dup, data)
+    assert (data / "text" / "ko.json").read_text(encoding="utf-8") == before_ko
+
+    # Malformed markup rejected atomically.
+    bad_mk = tmp_path / "bad_mk.csv"
+    bad_mk.write_text("id,ko\nt_0002,[b]열기만 함\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="unclosed \\[b\\]"):
+        texttable.import_csv(bad_mk, data)
+    assert (data / "text" / "ko.json").read_text(encoding="utf-8") == before_ko
+
+    # Strict mode rejects unknown keys and placeholder mismatches.
+    unknown = tmp_path / "unknown.csv"
+    unknown.write_text("id,ko\nnot_in_primary,안녕\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="unknown id"):
+        texttable.import_csv(unknown, data, strict=True)
+
+    mismatch = tmp_path / "mismatch.csv"
+    mismatch.write_text("id,ko\nt_0001,안녕 이름 빠짐!\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="placeholders differ"):
+        texttable.import_csv(mismatch, data, strict=True)
+    assert (data / "text" / "ko.json").read_text(encoding="utf-8") == before_ko

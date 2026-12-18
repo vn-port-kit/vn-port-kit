@@ -63,10 +63,10 @@ func _run() -> void:
 			instance.test_name = full_name
 			instance.reset_failures()
 			if instance.has_method("before_each"):
-				instance.call("before_each")
-			instance.call(method_name)
+				await instance.call("before_each")
+			await instance.call(method_name)
 			if instance.has_method("after_each"):
-				instance.call("after_each")
+				await instance.call("after_each")
 			if instance.failures.is_empty():
 				passed += 1
 				print("ok %d - %s" % [total, full_name])
@@ -84,4 +84,5 @@ func _run() -> void:
 		print("FAILURES:")
 		for msg in failures:
 			print("  - " + msg)
+	VNFonts.clear_cache()
 	quit(0 if failed == 0 else 1)

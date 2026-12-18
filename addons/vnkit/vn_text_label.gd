@@ -38,6 +38,11 @@ func _exit_tree() -> void:
 	VNRubyEffect.clear_records(get_instance_id())
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_THEME_CHANGED:
+		VNRubyEffect.clear_records(get_instance_id())
+
+
 ## Sets Godot BBCode text (as produced by [method VNText.to_bbcode]) and resets ruby records.
 func set_bbcode(p_bbcode: String) -> void:
 	VNRubyEffect.clear_records(get_instance_id())
@@ -141,7 +146,7 @@ func _glyph_advance(rec: Dictionary, base_size: int) -> float:
 	var glyph_idx: int = int(rec.get("glyph_index", 0))
 	if font_rid is RID and (font_rid as RID).is_valid() and glyph_idx > 0:
 		var ts: TextServer = TextServerManager.get_primary_interface()
-		if ts != null:
+		if ts != null and ts.has(font_rid as RID):
 			var adv: Vector2 = ts.font_get_glyph_advance(font_rid as RID, base_size, glyph_idx)
 			if adv.x > 0.0:
 				return adv.x

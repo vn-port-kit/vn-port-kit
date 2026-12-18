@@ -127,3 +127,35 @@ def test_check_reports_both_variable_and_pause_warnings_and_nested_brackets(tmp_
     assert any("placeholder counts differ" in w for w in report.warnings)
     assert any("pause tags differ" in w for w in report.warnings)
     assert markup.inspect("[a [b]c[/b]]").variables == {}
+
+
+def test_check_warns_on_non_ascii_macos_export_and_suspicious_chars_and_ui_errors(tmp_path):
+    from vnkit import imagediff
+
+    _scaffold_project(tmp_path)
+    (tmp_path / "export_presets.cfg").write_text(
+        '[preset.0]\nname="macOS"\nplatform="macOS"\nexport_path="build/macos/한글게임.zip"\n'
+        '[preset.0.options]\napplication/bundle_identifier="dev.test.한글"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "game" / "data" / "text" / "ja.json").write_text(
+        json.dumps({"a": "壊れた\ufffd文字"}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    (tmp_path / "game" / "data" / "text" / "ko.json").write_text(
+        json.dumps({"a": "정상 텍스트"}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    # Add a mismatched localized UI override.
+    ui_ja = tmp_path / "game" / "assets" / "ui" / "ja" / "btn.png"
+    ui_ko = tmp_path / "game" / "assets" / "ui" / "ko" / "btn.png"
+    imagediff.write_png_rgba(ui_ja, 4, 4, bytes([10, 20, 30, 255] * 16))
+    imagediff.write_png_rgba(ui_ko, 6, 4, bytes([10, 20, 30, 255] * 24))
+
+    report = check.check_project(tmp_path, default_locale="ja")
+    assert not report.ok
+    assert any("non-ASCII" in w and "export_path" in w for w in report.warnings)
+    assert any("bundle_identifier" in w for w in report.warnings)
+    assert any("U+FFFD" in w for w in report.warnings)
+    assert any("dimension mismatch" in e for e in report.errors)
+    assert report.stats["ui_pairs"] == 1

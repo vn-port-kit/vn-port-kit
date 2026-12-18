@@ -78,14 +78,14 @@ reinvent tricky low-level plumbing on every port (see [docs/TOOLKIT.md](docs/TOO
 | --- | --- |
 | `VNTextLabel` + `VNRubyEffect` | Pure-GDScript ruby (furigana) `RichTextLabel` synced with typewriter reveal and wrapping |
 | `VNText` | Neutral inline markup (`[ruby]`, `[br]`, `[w=N]`, `[wc]`, `[b]`, `[i]`, `[color]`, `[size]`, `[name]`, `[var=k]`) + safe bracket escaping + typing plans |
-| `VNLocalization` | Flat `<dir>/<locale>.json` loader, live switching, fallback chain, `__var.*` defaults, `missing_ids()` |
+| `VNLocalization` | Flat `<dir>/<locale>.json` loader, live switching, fallback chain, `__var.*` defaults, `missing_ids()`, and `ResourceLoader`-safe localized UI asset resolution (`resolve_asset` / `load_texture`) |
 | `VNStorage` | Atomic `.tmp`→rename UTF-8 JSON/text I/O using Unicode-safe `user://` paths |
 | `VNSaveStore` | Title-agnostic save slots (`0..N` + named slots like `quicksave`), PNG thumbnails, corrupt-slot isolation |
 | `VNProfile` | Persistent cross-playthrough `profile.json`: freeform `settings`, batched `read_ids`, generic `unlocks` (`cg`, `bgm`, `scene`, `ending`), and global `flags` (`sf.*`) |
-| `VNAudio` | Category buses (`BGM`, `BGS`, `SE`, `Voice`), crossfading BGM/BGS with `loop_offset`, SE pool, multi-channel voice players (chorus + per-character volume) |
-| `VNFonts` | Locale-aware `SystemFont` chains (`ja`, `ko`, `zh`, `zh-Hant`, `en`) |
+| `VNAudio` | Category buses (`BGM`, `BGS`, `SE`, `Voice`), crossfading BGM/BGS with `loop_offset`, one-shot SE pool + managed SE channels (loop/fade/live volume), multi-channel voices, full `export_state`/`restore_state`, and exit cleanup |
+| `VNFonts` | Cached locale-aware `SystemFont` chains (`ja`, `ko`, `zh`, `zh-Hant`, `en`), `clear_cache()` auto-cleanup, and runtime `missing_chars()` glyph checks |
 | `VNRNG` | Deterministic serialisable PRNG |
-| `PortKit` + `PortSmokeRunner` | Non-intrusive autoload for isolated `--smoke` tests and real GPU `--capture-dir` screenshots |
+| `PortKit` + `PortSmokeRunner` | Non-intrusive autoload for isolated `--smoke` tests, `wait_until` / `capture_when` / synthetic input helpers, and real GPU `--capture-dir` screenshots |
 
 Use whichever primitives fit the title; skip, wrap, or adapt any piece freely.
 
@@ -139,9 +139,16 @@ Use whichever primitives fit the title; skip, wrap, or adapt any piece freely.
 uv run --project tools vnkit inspect-image build/captures/title.png --json
 uv run --project tools vnkit compare-images ref.png build/captures/title.png --diff-out build/diff.png
 
-# Translation CSV workbench
+# Localized UI image checks & checkerboard comparison sheet
+uv run --project tools vnkit ui check --ui game/assets/ui
+uv run --project tools vnkit ui sheet --ui game/assets/ui --locale ko --out build/ui_sheet_ko.png --include-diff
+
+# Bundled font glyph coverage check (TTF/OTF/TTC under game/assets/fonts/)
+uv run --project tools vnkit check-fonts --data game/data --fonts game/assets/fonts
+
+# Translation CSV workbench (auto-includes game/data/text_meta.json context if present)
 uv run --project tools vnkit text export-csv --data game/data --out build/translations.csv
-uv run --project tools vnkit text import-csv build/translations.csv --data game/data
+uv run --project tools vnkit text import-csv build/translations.csv --data game/data --strict
 
 # Standard unencrypted XP3 archive helper (optional)
 uv run --project tools vnkit extract-xp3 original/data.xp3 build/extracted

@@ -11,6 +11,7 @@ var _locales: PackedStringArray = PackedStringArray()
 var _default_locale: String = "ja"
 var _locale: String = "ja"
 var _text_dir: String = ""
+var _ui_dir: String = "res://game/assets/ui"
 var _missing: Dictionary = {}
 
 
@@ -127,6 +128,64 @@ func table(loc: String) -> Dictionary:
 	if _tables.has(loc):
 		return (_tables[loc] as Dictionary).duplicate(true)
 	return {}
+
+
+# --- Localized UI / asset resolution -----------------------------------------
+
+## Sets the default root directory used by [method resolve_asset] and [method load_texture]
+## (default `"res://game/assets/ui"`).
+func setup_ui_assets(ui_dir: String) -> void:
+	_ui_dir = ui_dir.trim_suffix("/")
+
+
+## Resolves a localized asset path using the active locale fallback chain:
+## `<base_dir>/<locale>/<rel_path>` -> `<base_dir>/<default_locale>/<rel_path>` -> `<base_dir>/<rel_path>`.
+## Uses `ResourceLoader.exists()` for `res://` paths so imported textures work in exported `.pck` builds.
+func resolve_asset(rel_path: String, loc: String = "", base_dir: String = "") -> String:
+	var root: String = (base_dir if base_dir != "" else _ui_dir).trim_suffix("/")
+	var rel: String = rel_path.strip_edges()
+	if rel == "":
+		return ""
+	if root != "" and rel.begins_with(root + "/"):
+		rel = rel.substr(root.length() + 1)
+	rel = rel.trim_prefix("/")
+	if rel == "":
+		return ""
+
+	var wanted: String = loc if loc != "" else _locale
+	for candidate in _fallback_chain(wanted):
+		var localized_path: String = root.path_join(candidate).path_join(rel)
+		if _asset_exists(localized_path):
+			return localized_path
+	var base_path: String = root.path_join(rel)
+	if _asset_exists(base_path):
+		return base_path
+	return ""
+
+
+## Returns `true` when [param rel_path] resolves to an existing localized or base asset.
+func has_asset(rel_path: String, loc: String = "", base_dir: String = "") -> bool:
+	return resolve_asset(rel_path, loc, base_dir) != ""
+
+
+## Loads a localized [Texture2D] via [method resolve_asset], returning `null` if missing.
+func load_texture(rel_path: String, loc: String = "", base_dir: String = "") -> Texture2D:
+	var path: String = resolve_asset(rel_path, loc, base_dir)
+	if path == "":
+		return null
+	if path.begins_with("res://") and ResourceLoader.exists(path):
+		return ResourceLoader.load(path) as Texture2D
+	if FileAccess.file_exists(path):
+		var img := Image.new()
+		if img.load(ProjectSettings.globalize_path(path)) == OK and not img.is_empty():
+			return ImageTexture.create_from_image(img)
+	return null
+
+
+static func _asset_exists(path: String) -> bool:
+	if path.begins_with("res://"):
+		return ResourceLoader.exists(path) or FileAccess.file_exists(path)
+	return FileAccess.file_exists(path)
 
 
 func _fallback_chain(wanted: String) -> PackedStringArray:

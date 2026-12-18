@@ -2,6 +2,11 @@ class_name VNFonts
 extends RefCounted
 ## Locale-aware SystemFont chains covering macOS, Windows and Linux CJK + Latin.
 ##
+## Caches created [SystemFont] instances by `(family, normalized_locale, weight)`
+## so locale switches reuse live TextServer font RIDs instead of freeing fonts
+## mid-frame. Call [method clear_cache] before engine exit (done automatically by
+## [PortKit]) to release cached resources cleanly.
+##
 ## Use directly for quick readable typography, or ship licensed font files under
 ## `game/assets/fonts/` for pixel-identical rendering.
 
@@ -31,29 +36,86 @@ const FALLBACK: Array = [
 
 const MONO_NAMES: Array = ["SF Mono", "Menlo", "Consolas", "DejaVu Sans Mono", "Noto Sans Mono", "monospace"]
 
+static var _cache: Dictionary = {}
 
-static func sans(locale: String = "ja", weight: int = 400) -> SystemFont:
+
+static func sans(locale: String = "ja", weight: int = 400, use_cache: bool = true) -> SystemFont:
+	var key: String = "sans:%s:%d" % [normalize_locale(locale), weight]
+	if use_cache and _cache.has(key):
+		return _cache[key] as SystemFont
 	var font := SystemFont.new()
 	font.font_names = PackedStringArray(_chain(SANS_PRIMARY, locale))
 	font.font_weight = weight
 	font.allow_system_fallback = true
+	if use_cache:
+		_cache[key] = font
 	return font
 
 
-static func serif(locale: String = "ja", weight: int = 500) -> SystemFont:
+static func serif(locale: String = "ja", weight: int = 500, use_cache: bool = true) -> SystemFont:
+	var key: String = "serif:%s:%d" % [normalize_locale(locale), weight]
+	if use_cache and _cache.has(key):
+		return _cache[key] as SystemFont
 	var font := SystemFont.new()
 	font.font_names = PackedStringArray(_chain(SERIF_PRIMARY, locale))
 	font.font_weight = weight
 	font.allow_system_fallback = true
+	if use_cache:
+		_cache[key] = font
 	return font
 
 
-static func mono(weight: int = 400) -> SystemFont:
+static func mono(weight: int = 400, use_cache: bool = true) -> SystemFont:
+	var key: String = "mono:%d" % weight
+	if use_cache and _cache.has(key):
+		return _cache[key] as SystemFont
 	var font := SystemFont.new()
 	font.font_names = PackedStringArray(MONO_NAMES)
 	font.font_weight = weight
 	font.allow_system_fallback = true
+	if use_cache:
+		_cache[key] = font
 	return font
+
+
+## Releases all cached [SystemFont] resources so no TextServer RIDs remain at exit.
+static func clear_cache() -> void:
+	_cache.clear()
+
+
+## Returns the number of currently cached [SystemFont] entries.
+static func cache_size() -> int:
+	return _cache.size()
+
+
+## Returns unique printable characters in [param text] that [param font] cannot
+## render on the current OS/TextServer (`font.has_char(codepoint) == false`).
+static func missing_chars(font: Font, text: String) -> PackedStringArray:
+	if font == null or text == "":
+		return PackedStringArray()
+	var seen: Dictionary = {}
+	var missing: Array[String] = []
+	for i in range(text.length()):
+		var cp: int = text.unicode_at(i)
+		if _is_ignorable_codepoint(cp) or seen.has(cp):
+			continue
+		seen[cp] = true
+		if not font.has_char(cp):
+			missing.append(String.chr(cp))
+	missing.sort()
+	return PackedStringArray(missing)
+
+
+static func _is_ignorable_codepoint(cp: int) -> bool:
+	if cp <= 0x20 or cp == 0x7F or cp == 0x00A0 or cp == 0x3000:
+		return true
+	if cp >= 0x0080 and cp <= 0x009F:
+		return true
+	if cp in [0x00AD, 0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x2060, 0xFEFF]:
+		return true
+	if cp >= 0xFE00 and cp <= 0xFE0F:
+		return true
+	return false
 
 
 static func normalize_locale(locale: String) -> String:

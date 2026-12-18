@@ -108,3 +108,79 @@ func test_assert_eq_handles_mismatched_variant_types() -> void:
 	assert_false(_values_equal(1, "1"))
 	assert_false(_values_equal({}, []))
 	assert_true(_values_equal(&"abc", "abc"))
+
+
+func test_localization_resolves_and_loads_localized_ui_textures() -> void:
+	VNStorage.write_json(_dir.path_join("ja.json"), {"ok": "OK"})
+	VNStorage.write_json(_dir.path_join("ko.json"), {"ok": "확인"})
+	VNStorage.write_json(_dir.path_join("en.json"), {"ok": "OK"})
+
+	var ui_dir: String = _dir.path_join("ui")
+	VNStorage.ensure_dir(ui_dir.path_join("ja"))
+	VNStorage.ensure_dir(ui_dir.path_join("ko"))
+
+	var base_img := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+	base_img.fill(Color(0.2, 0.3, 0.4, 1.0))
+	base_img.save_png(ProjectSettings.globalize_path(ui_dir.path_join("shared.png")))
+
+	var ja_img := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+	ja_img.fill(Color(0.9, 0.1, 0.1, 1.0))
+	ja_img.save_png(ProjectSettings.globalize_path(ui_dir.path_join("ja/btn_start.png")))
+
+	var ko_img := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+	ko_img.fill(Color(0.1, 0.9, 0.2, 1.0))
+	ko_img.save_png(ProjectSettings.globalize_path(ui_dir.path_join("ko/btn_start.png")))
+
+	var loc := VNLocalization.new()
+	loc.setup(_dir, PackedStringArray(["ja", "ko", "en"]), "ja")
+	loc.setup_ui_assets(ui_dir)
+
+	assert_eq(loc.resolve_asset("btn_start.png"), ui_dir.path_join("ja/btn_start.png"))
+	assert_eq(loc.resolve_asset("shared.png"), ui_dir.path_join("shared.png"))
+	assert_true(loc.has_asset("btn_start.png"))
+	assert_false(loc.has_asset("missing.png"))
+
+	loc.set_locale("ko")
+	assert_eq(loc.resolve_asset("btn_start.png"), ui_dir.path_join("ko/btn_start.png"))
+	# Passing the full base_dir prefix still resolves the active locale override.
+	assert_eq(loc.resolve_asset(ui_dir.path_join("btn_start.png")), ui_dir.path_join("ko/btn_start.png"))
+	var ko_tex: Texture2D = loc.load_texture("btn_start.png")
+	assert_not_null(ko_tex)
+	assert_eq(ko_tex.get_width(), 2)
+
+	# Missing in `en` falls back to default locale (`ja`), then base `ui/`.
+	loc.set_locale("en")
+	assert_eq(loc.resolve_asset("btn_start.png"), ui_dir.path_join("ja/btn_start.png"))
+	assert_eq(loc.resolve_asset("shared.png"), ui_dir.path_join("shared.png"))
+
+
+func test_smoke_runner_wait_until_and_capture_when() -> void:
+	var runner := PortSmokeRunner.new()
+	runner.setup(Engine.get_main_loop() as SceneTree, _dir, "", "", Callable())
+
+	var counter: Array[int] = [0]
+	var ok: bool = await runner.wait_until(func() -> bool:
+		counter[0] += 1
+		return counter[0] >= 3
+	, 2.0, "counter reaches 3")
+	assert_true(ok)
+	assert_eq(counter[0], 3)
+	assert_eq(runner.failures.size(), 0)
+
+	# capture_when still waits for the condition even when capture_dir is empty.
+	var ready_ticks: Array[int] = [0]
+	var cap_path: String = await runner.capture_when("noop", func() -> bool:
+		ready_ticks[0] += 1
+		return ready_ticks[0] >= 2
+	, 2.0)
+	assert_eq(cap_path, "")
+	assert_eq(ready_ticks[0], 2)
+	assert_eq(runner.failures.size(), 0)
+
+	# Timeout records a clean failure and returns false.
+	var timed_out: bool = await runner.wait_until(func() -> bool:
+		return false
+	, 0.05, "expected timeout")
+	assert_false(timed_out)
+	assert_eq(runner.failures.size(), 1)
+	assert_has(runner.failures[0], "expected timeout")

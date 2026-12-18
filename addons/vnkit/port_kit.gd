@@ -59,6 +59,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	VNFonts.clear_cache()
 	if is_smoke and user_dir.begins_with("user://_port_smoke/"):
 		VNStorage.remove_dir(user_dir)
 

@@ -65,21 +65,64 @@ if [[ -n "$CASE_NAME" ]]; then
   ARGS+=("--case=$CASE_NAME")
 fi
 
+resolve_macos_exe() {
+  python3 - "$1" <<'PY'
+import plistlib
+import sys
+from pathlib import Path
+
+app_path = Path(sys.argv[1])
+plist_path = app_path / "Contents" / "Info.plist"
+if plist_path.is_file():
+    try:
+        info = plistlib.loads(plist_path.read_bytes())
+        exe_name = str(info.get("CFBundleExecutable", ""))
+        if exe_name and (app_path / "Contents" / "MacOS" / exe_name).is_file():
+            print(app_path / "Contents" / "MacOS" / exe_name)
+            sys.exit(0)
+    except Exception:
+        pass
+macos_dir = app_path / "Contents" / "MacOS"
+if macos_dir.is_dir():
+    for candidate in sorted(macos_dir.iterdir()):
+        if candidate.is_file():
+            print(candidate)
+            sys.exit(0)
+print(f"error: could not locate executable inside {app_path}", file=sys.stderr)
+sys.exit(1)
+PY
+}
+
 if [[ "$USE_EXPORTED" == 1 ]]; then
   if [[ "$(uname -s)" != "Darwin" ]]; then
-    echo "error: --exported auto-unzip supports macOS hosts; run your exported binary directly with -- ${ARGS[*]}" >&2
+    echo "error: --exported auto-launch supports macOS hosts; run your exported binary directly with -- ${ARGS[*]}" >&2
     exit 1
   fi
-  MAC_ZIP="$(resolve_macos_export)"
-  if [[ ! -s "$MAC_ZIP" ]]; then
-    echo "error: exported macOS archive not found: $MAC_ZIP" >&2
+  MAC_EXPORT="$(resolve_macos_export)"
+  if [[ ! -e "$MAC_EXPORT" && "$MAC_EXPORT" == *.zip && -d "${MAC_EXPORT%.zip}.app" ]]; then
+    MAC_EXPORT="${MAC_EXPORT%.zip}.app"
+  fi
+  if [[ ! -d "$MAC_EXPORT" && ! -s "$MAC_EXPORT" ]]; then
+    echo "error: exported macOS build not found: $MAC_EXPORT" >&2
     exit 1
   fi
   TMP_DIR="$(mktemp -d)"
   trap 'rm -rf "$TMP_DIR"' EXIT
-  unzip -q "$MAC_ZIP" -d "$TMP_DIR"
+  if [[ -d "$MAC_EXPORT" && "$MAC_EXPORT" == *.app ]]; then
+    APP_NAME="$(basename "$MAC_EXPORT")"
+    ditto "$MAC_EXPORT" "$TMP_DIR/$APP_NAME"
+    APP_BUNDLE="$TMP_DIR/$APP_NAME"
+  else
+    unzip -q "$MAC_EXPORT" -d "$TMP_DIR"
+    APP_BUNDLE="$(find "$TMP_DIR" -maxdepth 1 -name '*.app' -print | head -n 1)"
+  fi
+  if [[ -z "$APP_BUNDLE" || ! -d "$APP_BUNDLE" ]]; then
+    echo "error: exported macOS .app bundle not found in $TMP_DIR" >&2
+    exit 1
+  fi
+  APP_EXE="$(resolve_macos_exe "$APP_BUNDLE")"
   CHECKER="$PWD/scripts/check_godot.py"
-  (cd "$TMP_DIR" && python3 "$CHECKER" smoke "$TMP_DIR/"*.app/Contents/MacOS/* --rendering-driver opengl3 --windowed -- "${ARGS[@]}")
+  (cd "$TMP_DIR" && python3 "$CHECKER" smoke "$APP_EXE" --rendering-driver opengl3 --windowed -- "${ARGS[@]}")
 else
   python3 scripts/check_godot.py import godot --headless --path . --import
   python3 scripts/check_godot.py smoke godot --rendering-driver opengl3 --windowed --path . -- "${ARGS[@]}"

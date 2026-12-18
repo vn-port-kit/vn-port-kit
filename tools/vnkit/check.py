@@ -18,7 +18,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from . import markup
+from . import fontcheck, markup, uiassets
 from .jsonio import loads
 
 _DISALLOWED_ROOTS = frozenset({"original", "tools", "tests", "build", "docs", "scripts"})
@@ -114,8 +114,60 @@ def _iter_manifest_res_paths(node: Any, prefix: str = "") -> list[tuple[str, str
     return found
 
 
-def check_project(root: str | Path, *, default_locale: str = "") -> CheckReport:
-    """Checks project configuration, JSON data, locale text tables and optional manifest."""
+def _check_export_presets(root: Path) -> list[str]:
+    """Warns on macOS export settings likely to break ad-hoc codesign or zip seals."""
+    presets_file = root / "export_presets.cfg"
+    if not presets_file.is_file():
+        return []
+    try:
+        lines = presets_file.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+
+    presets: dict[str, dict[str, str]] = {}
+    section = ""
+    for raw in lines:
+        line = raw.strip()
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1]
+            continue
+        k, sep, v = line.partition("=")
+        if not sep or not section.startswith("preset."):
+            continue
+        base_section = section[:-len(".options")] if section.endswith(".options") else section
+        bucket = presets.setdefault(base_section, {})
+        bucket[k.strip()] = v.strip().strip('"')
+
+    warnings: list[str] = []
+    for preset_id, fields in sorted(presets.items()):
+        platform = fields.get("platform", "")
+        name = fields.get("name", "")
+        if platform != "macOS" and name != "macOS":
+            continue
+        export_path = fields.get("export_path", "")
+        if export_path:
+            export_name = Path(export_path).name
+            if not export_name.isascii():
+                warnings.append(
+                    f"export_presets.cfg[{preset_id}]: macOS export_path filename {export_name!r} "
+                    "contains non-ASCII characters (use ASCII bundle/executable names to avoid macOS codesign failures)"
+                )
+        bundle_id = fields.get("application/bundle_identifier", "")
+        if bundle_id and not bundle_id.isascii():
+            warnings.append(
+                f"export_presets.cfg[{preset_id}]: macOS bundle_identifier {bundle_id!r} contains non-ASCII characters"
+            )
+    return warnings
+
+
+def check_project(
+    root: str | Path,
+    *,
+    default_locale: str = "",
+    check_fonts: bool = False,
+    fonts_dir: str | Path | None = None,
+) -> CheckReport:
+    """Checks project configuration, JSON data, locale text tables, UI overrides, fonts and manifest."""
     root = Path(root).resolve()
     report = CheckReport()
     errors = report.errors
@@ -139,6 +191,8 @@ def check_project(root: str | Path, *, default_locale: str = "") -> CheckReport:
     scene_path = _resolve_uid_scene(root, main_scene) if main_scene.startswith("uid://") else _res_path(root, main_scene)
     if scene_path is None or not scene_path.is_file() or scene_path.suffix.lower() not in (".tscn", ".scn"):
         errors.append(f"project.godot: run/main_scene must point to an existing scene (got {main_scene!r})")
+
+    warnings.extend(_check_export_presets(root))
 
     # 2. Check for accidental references to res://original/ in game/ scripts/scenes.
     game_dir = root / "game"
@@ -191,6 +245,7 @@ def check_project(root: str | Path, *, default_locale: str = "") -> CheckReport:
                 table[str(key)] = value
             tables[locale] = table
 
+    primary = default_locale
     if tables:
         primary = default_locale if default_locale in tables else ("ja" if "ja" in tables else sorted(tables)[0])
         if default_locale and default_locale not in tables:
@@ -245,6 +300,8 @@ def check_project(root: str | Path, *, default_locale: str = "") -> CheckReport:
                 except ValueError as exc:
                     errors.append(f"text[{locale}] {key}: markup: {exc}")
 
+        warnings.extend(fontcheck.find_suspicious_chars(tables))
+
     # 5. Optional manifest.json asset existence check.
     manifest_path = data_dir / "manifest.json"
     manifest_assets = 0
@@ -264,10 +321,46 @@ def check_project(root: str | Path, *, default_locale: str = "") -> CheckReport:
                 elif target.suffix.lower() in (".import", ".uid"):
                     errors.append(f"manifest[{label}]: points to Godot sidecar file: {value}")
 
+    # 6. Optional localized UI image override checks under game/assets/ui/.
+    ui_dir = game_dir / "assets" / "ui"
+    ui_pairs = 0
+    if ui_dir.is_dir():
+        ui_report = uiassets.check_ui_assets(
+            ui_dir,
+            default_locale=primary,
+            locales=list(tables.keys()) if tables else None,
+        )
+        ui_pairs = ui_report.checked_pairs
+        errors.extend(ui_report.errors)
+        warnings.extend(ui_report.warnings)
+
+    # 7. Optional bundled font cmap coverage checks under game/assets/fonts/.
+    resolved_fonts = Path(fonts_dir) if fonts_dir is not None else (game_dir / "assets" / "fonts")
+    has_bundled_fonts = resolved_fonts.is_file() or (
+        resolved_fonts.is_dir()
+        and any(p.is_file() and p.suffix.lower() in fontcheck.FONT_EXTENSIONS for p in resolved_fonts.rglob("*"))
+    )
+    font_missing = 0
+    if tables and (check_fonts or fonts_dir is not None or has_bundled_fonts):
+        fc = fontcheck.check_font_coverage(tables, resolved_fonts)
+        errors.extend(fc.errors)
+        warnings.extend(fc.warnings)
+        for loc, missing_items in sorted(fc.missing_by_locale.items()):
+            font_missing += len(missing_items)
+            sample = ", ".join(f"{m['codepoint']} '{m['char']}' ({m['sample_key']})" for m in missing_items[:6])
+            more = "" if len(missing_items) <= 6 else f" (+{len(missing_items) - 6})"
+            msg = f"fonts[{loc}]: {len(missing_items)} character(s) missing from bundled fonts: {sample}{more}"
+            if check_fonts:
+                errors.append(msg)
+            else:
+                warnings.append(msg)
+
     report.stats.update({
         "json_files": json_count,
         "locales": len(tables),
         "text_keys": max((len(t) for t in tables.values()), default=0),
         "manifest_assets": manifest_assets,
+        "ui_pairs": ui_pairs,
+        "font_missing_chars": font_missing,
     })
     return report
