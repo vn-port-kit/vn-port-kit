@@ -12,6 +12,8 @@ Include platform and language preferences. The agent handles the code, configura
 
 The agent investigates the source and writes a title-specific converter. Story-driven games can use VN scripts (A) and plugins (B). Simulations, RPGs and action games can run a Godot scene with shared services (C) or their own runtime (D). The agent records behavior from the original, compares observations, fixes failures and repeats the checks. Support depends on the source formats and available evidence. The kit includes no universal converter.
 
+The agent indexes the source in bulk and reuses captures. It runs the original only for unanswered questions. The final audit distinguishes direct comparisons, automated checks and results inferred from tested variants. The exported game must run without the original executable or Wine.
+
 [Agent rules](AGENTS.md) · [Mode selection and checks](docs/AGENT_WORKFLOW.md)
 
 ## What is in the kit
@@ -133,7 +135,7 @@ Local starter and fixture checks are described in
 - `godot --headless --path . -- --smoke` → **OK** (plays the starter title)
 - `godot --headless --path . --script res://tests/run_tests.gd` → **115 tests,
   115 passed** (core, audio, UI components, registry/contracts)
-- `uv run --project tools pytest -q` → **80 passed** (IR/condition parity, XP3,
+- `uv run --project tools pytest -q` → **91 passed** (IR/condition parity, XP3,
   text tables, CLI, audit)
 - `uv run --project tools vnkit audit --root . --config res://game/title.tres`
   → `audit ok`

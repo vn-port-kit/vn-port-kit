@@ -67,13 +67,14 @@ uv sync --project tools
 uv run --project tools pytest -q
 ```
 
-Result: **80 passed** with Godot on PATH. This includes temporary projects for A–D,
+Result: **91 passed** with Godot on PATH. This includes temporary projects for A–D,
 negative smoke cases, a two-route plugin story and shop save/load checks.
 Without Godot the seven engine fixtures are skipped in the Python job.
 The Linux Godot job runs these fixtures separately.
 
 | File | Covers |
 | --- | --- |
+| `tools/tests/test_evidence.py` | Research reuse, stale or missing evidence, final audit, failed reruns, invalid samples and a synthetic 10,000-unit batch |
 | `tools/tests/test_ir.py` | condition grammar parity with `VNCondition`, IR field/condition validation, version strictness |
 | `tools/tests/test_xp3.py` | XP3 pack/read round-trips, compression, determinism, directory pack/extract, indirect index, encrypted detection, corruption, unsafe paths |
 | `tools/tests/test_texttable.py` | sorted tables, CSV export layout, non-empty import, BOM/reserved columns, fresh tables, round-trip |
@@ -112,8 +113,8 @@ unzip -q build/macos/VNPortKit.zip -d build/macos/app
 ```
 
 Windows runtime testing is done by CI's Windows GDScript test job; the exported
-Windows binary itself should be smoke-tested on a Windows machine or wine for
-release.
+Windows binary itself should be smoke-tested on Windows for release. Record any
+compatibility-layer observations separately.
 
 ## 7. Continuous integration
 

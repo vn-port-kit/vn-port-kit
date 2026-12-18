@@ -3,6 +3,8 @@
 Python 3.11+ (standard library only at runtime) contract tooling for VN Port Kit.
 
 - `vnkit port` — source inventory and [agent workflow](../docs/AGENT_WORKFLOW.md), including conversion, coverage, verification and optional export.
+- `vnkit port --record build/port/batch.json` — register research or results linked to the original revision.
+- `vnkit audit --fidelity --json` — require a current export and check the evidence for each source unit.
 - `vnkit audit --json` — cross-check a title's `VNConfig`, IR scripts, text tables,
   manifest, assets, speakers, UI overrides and plugin registrations.
 - `vnkit validate-ir` — check `.vns` scripts for structural errors in isolation.

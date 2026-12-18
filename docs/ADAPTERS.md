@@ -33,6 +33,8 @@ uv run --project tools pytest
 | Command | Purpose |
 | --- | --- |
 | `vnkit port [--converter tools/build_title.py] [--export]` | Inspect source or run the full port workflow and persist diagnostics. |
+| `vnkit port --record build/port/batch.json` | Register a [batch of research or comparisons](AGENT_WORKFLOW.md#record-research-and-comparisons-in-batches). |
+| `vnkit audit --fidelity --json` | Check the local port export, coverage and verification status of each source unit. |
 | `vnkit audit --root . --config res://game/title.tres` | Cross-check config, IR, text, manifest, assets, speakers, UI overrides and plugin registration. Exit code 1 on errors. |
 | `vnkit validate-ir <file-or-dir>` | Validate `.vns` documents structurally; exit code 1 on errors. |
 | `vnkit text export-csv --data <data_dir> --out <sheet.csv> [--locales ja,ko,en]` | Export every locale table into one translation sheet. |

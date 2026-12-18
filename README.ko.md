@@ -14,6 +14,8 @@ AI가 원본을 조사하고 작품별 변환기와 게임 로직을 작성합�
 
 AI는 원본에서 기록한 결과와 포팅 결과를 비교하고, 실패 원인을 수정한 뒤 다시 검사합니다. 실제 지원 범위는 원본 형식과 확보한 검증 자료에 따라 달라집니다. 모든 게임을 자동으로 해석하는 변환기는 포함되어 있지 않습니다.
 
+AI는 원본 데이터를 일괄 분석하고 기존 캡처를 재사용합니다. 자료로 판단하기 어려운 동작만 원본에서 실행해 확인합니다. 최종 검수에서는 직접 비교, 자동 검사, 동일 유형의 대표 사례로 확인한 항목을 구분합니다. 완성된 게임은 원본 실행 파일이나 Wine 없이 독립적으로 실행되어야 합니다.
+
 [에이전트 작업 규칙](AGENTS.md) · [모드 선택과 검증 절차](docs/AGENT_WORKFLOW.md)
 
 ## 구성
@@ -127,7 +129,7 @@ scripts/             verify.sh, export.sh
 - `godot --headless --path . -- --smoke` → **OK** (스타터 타이틀 자동 플레이)
 - `godot --headless --path . --script res://tests/run_tests.gd` → **115 tests,
   115 passed** (코어, 오디오, UI 컴포넌트, 레지스트리/계약)
-- `uv run --project tools pytest -q` → **80 passed** (IR/조건 파리티, XP3,
+- `uv run --project tools pytest -q` → **91 passed** (IR/조건 파리티, XP3,
   텍스트 표, CLI, audit)
 - `uv run --project tools vnkit audit --root . --config res://game/title.tres`
   → `audit ok`

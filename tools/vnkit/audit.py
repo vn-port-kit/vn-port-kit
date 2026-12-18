@@ -735,3 +735,27 @@ def audit_project(root: str | Path, config_res: str = DEFAULT_CONFIG) -> AuditRe
         "movies": len(manifest["movies"]),
     })
     return report
+
+
+def check_fidelity(root: Path, report: AuditReport) -> None:
+    """Additional release checks for real ports. Kit CI needs no original files."""
+    from . import evidence
+    from .port import check_coverage, inventory
+
+    try:
+        source = inventory(root)
+        if not source["files"]:
+            raise ValueError("fidelity requires the original files")
+        config = parse_tres_resource(root / "game/title.tres")
+        report.errors.extend(check_coverage(root, source["revision"], config))
+        if report.errors:
+            return
+        checks = _resource(root, config.get("checks_path"), ".json")
+        summary = evidence.review(root, source["revision"], checks)
+        report.stats.update(summary["counts"])
+        if not summary["export_current"]:
+            report.errors.append("fidelity: run the reviewed converter with --export for this project revision")
+        if summary["examples_pending"]:
+            report.errors.append(f"fidelity: missing, stale or incomplete evidence for {summary['examples_pending']}")
+    except (OSError, ValueError) as exc:
+        report.errors.append(f"fidelity: {exc}")

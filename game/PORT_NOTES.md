@@ -6,6 +6,10 @@ Fill this file in for every port (see `AGENTS.md`).
 - **Source files used** (under `original/`):
 - **Mode and rationale** (A/B/C/D, services and scene owner)
 - **Evidence** (inventory units, original observations, named cases and limitations)
+- **Evidence counts** (direct, automated, by type, approximated, unverified, unsupported)
+- **Variant groups** (shared implementation, boundary cases, exceptions)
+- **Open runtime questions** (checkpoint, missing observation, stop condition, result)
+- **Independent export checks** (platforms tested without the original installation)
 - **Last check and next investigation**
 - **Converter command** (reads `original/`, reproduces `game/data/` and `game/assets/`):
 - **Target locales**:

@@ -30,7 +30,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("port", help="Inspect original input or run a reviewed converter and check the port.")
     p.add_argument("--root", default=".")
-    p.add_argument("--converter", help="Explicit project-relative tools/build_<title>.py")
+    action = p.add_mutually_exclusive_group()
+    action.add_argument("--record", help="Record a JSON batch of research files and verification evidence")
+    action.add_argument("--converter", help="Explicit project-relative tools/build_<title>.py")
     p.add_argument("--export", action="store_true", help="Export after all checks pass")
     p.set_defaults(func=_cmd_port)
 
@@ -39,6 +41,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--root", default=".", help="Project root (contains addons/ and game/). Default: current directory.")
     p.add_argument("--config", default=audit.DEFAULT_CONFIG, help="VNConfig resource path (res://... or file path).")
     p.add_argument("--json", action="store_true", help="Emit structured diagnostics for agents.")
+    p.add_argument("--fidelity", action="store_true", help="Require a current port export and evidence for every source unit")
     p.set_defaults(func=_cmd_audit)
 
     # pack-xp3
@@ -79,13 +82,17 @@ def build_parser() -> argparse.ArgumentParser:
 def _cmd_port(args: argparse.Namespace) -> int:
     from .port import workflow
 
-    result = workflow(Path(args.root), args.converter, args.export)
+    result = workflow(Path(args.root), args.converter, args.export, args.record)
     print(json.dumps(result, ensure_ascii=False))
     return int(not result["ok"])
 
 
 def _cmd_audit(args: argparse.Namespace) -> int:
     report = audit.audit_project(Path(args.root), args.config)
+    if args.fidelity and report.ok:
+        if args.config != audit.DEFAULT_CONFIG:
+            raise ValueError("--fidelity uses the port workflow's game/title.tres")
+        audit.check_fidelity(Path(args.root).resolve(), report)
     if args.json:
         print(json.dumps({"ok": report.ok, **asdict(report)}, ensure_ascii=False))
         return int(not report.ok)
@@ -99,6 +106,10 @@ def _cmd_audit(args: argparse.Namespace) -> int:
         f"{stats.get('locales', 0)} locales, {stats.get('text_ids', 0)} referenced text ids, "
         f"{stats.get('images', 0)} images / {stats.get('audio', 0)} audio / {stats.get('movies', 0)} movies"
     )
+    if args.fidelity:
+        from .evidence import STATUSES
+
+        summary += "".join(f", {key}={stats[key]}" for key in STATUSES if key in stats)
     if report.errors:
         print(f"audit failed: {len(report.errors)} error(s), {len(report.warnings)} warning(s) ({summary})")
         return 1

@@ -21,14 +21,23 @@ Never infer translation targets from the chat language, system locale or
 starter configuration. Record the confirmed choice in `game/PORT_NOTES.md`
 so a future session can resume without repeating the question.
 
-## Original fidelity comes first in every mode
+## Ship an independent Godot port in every mode
+
+The exported game must run on each target without the original installation,
+Windows game executable, Wine, CrossOver, emulator or virtual machine. Never
+ship a wrapper or delegate gameplay to the original. Inspect dependencies and
+test the packaged game in isolation. Compatibility tools are optional aids
+for observing the original. A run under Wine cannot establish native Windows
+compatibility.
+
+## Preserve original fidelity in every mode
 
 **Use the user-supplied original revision as the source of truth for what the
 player sees, hears and can do.** Follow explicit user requests for changes.
 For everything else, preserve the original experience even when a kit default,
 a simpler implementation or a redesign would be more convenient.
 
-- **Observe before building.** Inventory every screen, interaction and progression
+- **Inventory from source.** Identify every screen, interaction and progression
   state, from startup and the title screen through gameplay, menus and endings.
   Include changes after saving, loading, unlocking content or finishing a route.
   Record references, reproduction steps and unknowns in `game/PORT_NOTES.md`.
@@ -42,12 +51,42 @@ a simpler implementation or a redesign would be more convenient.
   failure paths, unlock conditions and save behavior. Change the implementation
   or switch modes when a kit limitation would change the game. Keep required
   platform and localization adaptations minimal and document their effects.
-- **Prove the match.** Compare original and exported screenshots at the same
+- **Prove the match.** Reuse original captures. Compare exports at the same
   resolution and state for each screen and its materially different variants.
   Replay matched input sequences to check behavior, timing and audio. Record
   the evidence, differences and retest results in the port notes. If the
   original cannot run, use available captures and source data, mark unverified
   details explicitly and continue all independently verifiable work.
+
+## Scale verification to the game
+
+Apply these rules in A–D. Follow the [agent workflow](docs/AGENT_WORKFLOW.md)
+for evidence formats, examples and invalidation rules.
+
+1. **Inspect statically first.** Identify the engine, version, formats and
+   unknowns. Resume from current research in `build/port/` and the port notes.
+2. **Process the whole source in bulk.** Script extraction, command and
+   parameter catalogs, branch graphs, resource references and UI inventories.
+   Keep stable IDs and independent expectations. Avoid hand-reading every
+   line or replaying every route for discovery.
+3. **Run the original only to answer a specific open question.** First check
+   existing evidence. Record the question, checkpoint, expected observation
+   and stop condition. Batch nearby observations, save reusable references and
+   stop when answered. Retry only with a new hypothesis. If Wine setup stalls,
+   record the gap and continue from source. Never wait on optional captures
+   before starting independent work.
+4. **Get a playable native path early.** Implement the converter and a
+   representative path as soon as the relevant formats are understood.
+   Extend it to the full inventory. Iterate on the port using automated tests.
+5. **Translate in contextual batches.** Track stable IDs, source changes,
+   glossary decisions and reviewed translations. Reuse only context-compatible
+   work. Check every requested locale, markup, placeholders and image state.
+6. **Verify by risk and evidence.** Check all mappings and references by
+   machine. Directly compare unique screens, materially different states,
+   special controls and bespoke features. Sample repeated behavior only when
+   implementation, parameters and state justify equivalence. Include boundary
+   cases. A mismatch suspends inference for that group. Expand checks, fix
+   and retest. Use checkpoints and scripted inputs to reach late-game states.
 
 ## Translate text embedded in UI images
 
@@ -276,6 +315,9 @@ provide local game artifacts and describe tested behavior in the user’s langua
 
 ```bash
 uv run --project tools vnkit port --converter tools/build_title.py --export
+# Compare the exports and record actual results in one or more batches.
+uv run --project tools vnkit port --record build/port/batch.json
+uv run --project tools vnkit audit --fidelity --json
 ```
 
 For kit work and each port the project checks must pass:
@@ -298,9 +340,13 @@ uv run --project tools vnkit audit --root . --config res://game/title.tres
 
 Release checklist (apply service-specific checks where used):
 
+- [ ] Exports run independently of the original and compatibility tools.
+- [ ] Final fidelity audit passes with current evidence. Report direct,
+      automated and by-type counts separately. Any APPROXIMATED, UNVERIFIED
+      or UNSUPPORTED item keeps the port partial.
 - [ ] Every original screen and state in the inventory has a corresponding
       implementation and comparison evidence, including startup and title UI.
-- [ ] Matched playthroughs cover controls, transitions, audio, progression,
+- [ ] Matched checkpoints and automated cases cover controls, transitions, audio, progression,
       failure paths, unlocks and persistence. No unintended differences remain.
 - [ ] No temporary kit UI or placeholder behavior remains in the player experience.
 - [ ] The agent reviewed every image input before generative use and verified
@@ -324,7 +370,7 @@ Report in this order:
 1. **Result**: ported title, target locales, what runs.
 2. **Commands run** and actual results (`verify.sh`, audit summary, smoke).
 3. **Converter**: path + command to rebuild `game/data` from `original/`.
-4. **Coverage**: chosen mode, original vs exported comparisons, evidence paths,
+4. **Coverage**: chosen mode, counts by evidence status, original vs exported comparisons, evidence paths,
    tested interactions and user-requested changes.
 5. **Known deviations / risks**: anything approximated, dropped, or unverified
    (e.g. encrypted archives, unsupported effects, untested Windows runtime).

@@ -12,7 +12,7 @@ from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 
-from . import audit
+from . import audit, evidence
 
 
 def inventory(root: Path) -> dict:
@@ -82,7 +82,8 @@ def check_coverage(root: Path, revision: str, config: dict) -> list[str]:
     return errors
 
 
-def workflow(root: Path, converter: str | None = None, export: bool = False) -> dict:
+def workflow(root: Path, converter: str | None = None, export: bool = False,
+             record: str | None = None) -> dict:
     root = root.resolve()
     build = root / "build"
     build.mkdir(exist_ok=True)
@@ -121,17 +122,28 @@ def workflow(root: Path, converter: str | None = None, export: bool = False) -> 
             result["stage"] = "needs_original"
             raise ValueError("Place original game files under original/ before porting.")
         result["completed"].append("inspect")
+        revision = result["source"]["revision"]
+        folder = build / "port"
+        evidence.write(folder / "inventory.json", result["source"])
+        (folder / ".gdignore").touch(exist_ok=True)
+        config_path = root / "game/title.tres"
         if not converter:
             if export:
                 raise ValueError("--export requires --converter")
+            config = audit.parse_tres_resource(config_path) if config_path.exists() else {}
+            checks = audit._resource(root, config.get("checks_path"), ".json")
+            result["stage"] = "evidence"
+            result["evidence"] = evidence.review(root, revision, checks, root / record if record else None,
+                                                 save=True)
             result.update(ok=True, stage="inspected")
             return result
+        if record:
+            raise ValueError("record independently of conversion")
         path = (root / converter).resolve()
         if path.parent != root / "tools" or not path.match("build_*.py") or not path.is_file():
             raise ValueError("select a reviewed tools/build_<title>.py converter")
         result["converter"] = str(path.relative_to(root))
         result["stage"] = "baseline"
-        config_path = root / "game/title.tres"
         config = audit.parse_tres_resource(config_path)
         checks = audit._resource(root, config.get("checks_path"), ".json")
         if checks is None:
@@ -143,6 +155,8 @@ def workflow(root: Path, converter: str | None = None, export: bool = False) -> 
         missing = [key for key, value in result["tools"].items() if not value]
         if missing:
             raise ValueError(f"missing dependencies: {missing}")
+        # A failed or interrupted rebuild must never inherit an earlier success.
+        evidence.write(folder / "run.json", {})
         execute("convert", [sys.executable, str(path)])
         if any(path.read_bytes() != expected for path, expected in baseline.items()):
             raise ValueError("converter changed source_index or checks. Restore independently gathered observations")
@@ -167,13 +181,16 @@ def workflow(root: Path, converter: str | None = None, export: bool = False) -> 
         execute("verify", ["bash", "scripts/verify.sh"])
         if export:
             execute("export", ["bash", "scripts/export.sh"])
+        result["stage"] = "evidence"
+        result["evidence"] = evidence.review(root, revision, checks, save=True, completed_export=export)
         result.update(ok=True, stage="exported" if export else "verified")
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         result["errors"].append(str(exc))
     finally:
         result["next_action"] = {
             "needs_original": "request_original_files",
-            "inspected": "record_original_behavior_and_choose_mode",
+            "inspected": "reuse_current_research_and_resolve_missing_evidence",
+            "evidence": "check_evidence_files_and_revision",
             "baseline": "check_source_revision_and_original_observations",
             "convert": "inspect_converter_log_and_rebuild",
             "audit": "resolve_contract_errors_and_rebuild",
@@ -181,7 +198,10 @@ def workflow(root: Path, converter: str | None = None, export: bool = False) -> 
             "verify": "inspect_failed_checks_fix_and_rerun",
             "verified": "review_fidelity_and_export",
             "export": "inspect_export_log_and_retry",
-            "exported": "confirm_target_platform_behavior",
         }.get(result["stage"], "check_environment_and_input")
+        if result.get("evidence", {}).get("complete"):
+            result["next_action"] = "run_fidelity_audit_and_confirm_target_platform_behavior"
+        elif result["stage"] == "exported":
+            result["next_action"] = "compare_export_and_record_missing_evidence"
         save()
     return result

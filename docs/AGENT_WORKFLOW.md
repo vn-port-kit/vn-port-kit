@@ -12,7 +12,18 @@ uv run --project tools vnkit port
 
 The command inventories file types and bytes, fingerprints the original with SHA-256, reports local tools and returns a JSON stage. It excludes the three root scaffolding files and Finder metadata. Symlinks require an explicit decision on the actual input tree. An empty input returns `needs_original` and exit 1. This applies to a port request. Kit development and synthetic tests work without a title.
 
-The agent checks the local Godot 4.7.2 installation, Python 3.11+, uv, Bash and export templates. Resolve dependency problems within the user's authorization. Read the actual formats and sample original play before choosing a mode. Keep evidence, unresolved items, mode rationale and the next investigation in the notes. When inputs change, recheck observations, stable identifiers and save compatibility before updating the revision.
+The agent checks the local Godot 4.7.2 installation, Python 3.11+, uv, Bash and export templates. Resolve dependency problems within the user's authorization. Choose a mode from the source formats and behavior. Revisit the choice if new evidence requires it. Keep evidence, unresolved items, mode rationale and the next investigation in the notes. When inputs change, recheck observations, stable identifiers and save compatibility before updating the revision.
+
+## Investigate once, reuse the results
+
+1. Identify the engine and version, encodings, containers, save format and any behavior generated only at runtime. Check existing evidence first. `vnkit port` writes `build/port/inventory.json` and reports `evidence.reusable` and `evidence.stale`. A changed source revision retires the old records. Preserve prior research for review before recording the new revision.
+2. Script bulk extraction and indexing. Count commands and parameter variants, follow branches and conditions, and inventory assets, screen states, transitions and unresolved dynamic references. Keep the extraction recipe and parsers reproducible. Cache large outputs by input and parser hashes. A clean rebuild must work without a cache. For large titles query the indexes and inspect representative and exceptional records.
+3. Use existing references and static analysis first. For each remaining runtime question record what is unknown, the shortest checkpoint, the observation needed and when to stop. For example, capture one composite with white pixels to determine the transparency rule. Group adjacent observations in one session. Stop once answered. Retry only when a changed condition could answer the question. If blocked by fonts, locale or Wine, preserve the failure and pursue independent work immediately. Use an isolated working copy if the original writes saves or settings. Keep the supplied files read-only.
+4. Build a playable path early and exercise the port itself. Grow the converter to cover the full inventory. For later comparisons restore checkpoints or use deterministic input scripts. Never require a full manual replay to reach each late-game state.
+5. Batch translations by scene and speaker with nearby context, IDs and a shared glossary. Track reviewed source strings and locale progress. Revisit changed text and dependent context. Validate every ID, markup token, placeholder and language switch. Follow the image review rules in [AGENTS.md](../AGENTS.md) before using image tools, even with cached captures.
+6. Check all source mappings, targets, branches, locale keys and assets automatically. Use title-specific checks for dynamic references and C/D formats. Compare each unique UI, unlock state, bespoke mechanic and material variant against the export. For repeated behavior test normal, extreme and boundary parameters per implementation. Record exceptions, split groups and broaden tests after any discrepancy.
+
+The original executable and compatibility tools are for targeted observation only. Ship a standalone Godot game. Inspect the package and run it outside the source checkout with no access to the original installation, launcher, Wine or VM. Record actual target platforms and limitations separately.
 
 ## Choose the execution model
 
@@ -49,8 +60,15 @@ Use the real game logic for the observations. Reset state per case. The same sce
 1. Inspect original commands, transitions, rules, states and resources. Assign stable source IDs to every unit whose preservation you will check. Record an inventory independently of the converter output in `game/source_index.json`. Use the full revision from inspection.
 
 ```json
-{"revision":"<SHA-256>","units":["day1/shop/buy","day1/shop/reject"]}
+{
+  "revision":"<SHA-256>",
+  "units":["title","day1/shop/buy","day2/shop/buy","day1/shop/reject"],
+  "direct":["title"],
+  "types":{"day1/shop/buy":"shop/buy/standard","day2/shop/buy":"shop/buy/standard"}
+}
 ```
+
+List every unit needing its own original/export comparison in `direct`. Only units with the same explicit `types` value may share a representative. Use separate groups for different implementations, material parameter ranges, state and failure behavior. A shared opcode alone is insufficient. Older inventories without either field remain valid and allow no inference by default.
 
 2. Set `checks_path = "res://game/checks.json"` and record observed inputs and expected results from the original. Each case has a unique name, optional `input` object and non-empty `expect` object. Specify at least the branches and mechanics that can change subsequent play. Keep evidence for timing, visuals, audio and input mappings separately.
 
@@ -72,8 +90,50 @@ Older A/B projects without a checks file get a first-choice smoke run during kit
 3. The agent writes a deterministic `tools/build_<title>.py` and generates `game/coverage.json` alongside the outputs. Read `PORT_SOURCE_REVISION` from the workflow environment. A mapping target is a named case, a referenced text ID (`text:<id>`) or a concrete instruction (`ir:<script>:<zero-based index>`). List any unsupported and unresolved items explicitly.
 
 ```json
-{"revision":"<SHA-256>","mapped":{"day1/shop/buy":"case:buy","day1/shop/reject":"case:reject"},"unsupported":[],"unresolved":[]}
+{"revision":"<SHA-256>","mapped":{"title":"case:buy","day1/shop/buy":"case:buy","day2/shop/buy":"case:buy","day1/shop/reject":"case:reject"},"unsupported":[],"unresolved":[]}
 ```
+
+## Record research and comparisons in batches
+
+The agent creates JSON batches, never the user. Use canonical project-relative paths to nonempty files. Keep private evidence under ignored `build/port/`. Record research as soon as it exists, even before conversion. Example for a title with reusable screenshots and extraction indexes
+
+```json
+{
+  "revision":"<SHA-256>",
+  "research":{
+    "analysis":["build/port/engine_analysis.json","build/port/command_catalog.json","build/port/branch_graph.json","build/port/ui_inventory.json","tools/inspect_title.py"],
+    "title-reference":["build/port/screenshots/title.png","build/port/runtime_observations.json"],
+    "translation-ch1":["build/port/translation_progress.json","game/data/text/ko.json"]
+  }
+}
+```
+
+```bash
+uv run --project tools vnkit port --record build/port/batch.json
+```
+
+After the reviewed workflow passes, record only comparisons actually performed. Use the same command with a new batch. Each submission replaces only the supplied IDs for that revision. Prefer separate files for unrelated observations. Avoid registering a growing shared log as a dependency of every capture.
+
+```json
+{
+  "revision":"<SHA-256>",
+  "units":{
+    "title":{"status":"VERIFIED_DIRECT","reference":"title-reference","comparison":"build/port/title-comparison.txt","depends":["game/title.tscn","game/title.gd","game/assets/ui/title.png"]},
+    "day1/shop/buy":{"status":"VERIFIED_AUTOMATED","case":"buy"},
+    "day2/shop/buy":{"status":"VERIFIED_BY_TYPE","representative":"day1/shop/buy"},
+    "day1/shop/reject":{"status":"UNVERIFIED","reason":"Need the insufficient funds result"}
+  }
+}
+```
+
+| Status | Required evidence |
+| --- | --- |
+| `VERIFIED_DIRECT` | Current export, reusable original reference, separate actual comparison record and explicit dependencies. Include the checkpoint, platform, matched inputs, results and artifact paths. Declare all relevant scene, code, shared runtime, data and asset files in `depends`. |
+| `VERIFIED_AUTOMATED` | A named case from the successful port workflow whose assertions exercise this unit. A `case:` mapping must match. Merely mapping an ID earns no credit. |
+| `VERIFIED_BY_TYPE` | A direct or automated representative in the same declared variant. No chains, cycles or inference from unresolved groups. Explain the grouping and sample boundaries in the notes. |
+| `APPROXIMATED`, `UNVERIFIED`, `UNSUPPORTED` | Record a specific `reason`. All three block completion. Missing or stale proof defaults to `UNVERIFIED`. |
+
+The CLI stores fingerprints in `records.json` and the run receipt in `run.json`. It refreshes `verification_coverage.json` and `unresolved_issues.json` on inspection, recording and successful workflow runs. Reuse a current original reference when only the port changed. Recompare if the reference, comparison, declared implementation dependencies, mapping, project or title settings, export presets or expectations change. Rebuild after project changes. Re-run checks after environment or toolchain changes and review affected evidence. Never resubmit stale batches to refresh hashes without doing the work.
 
 ## Run, diagnose and repeat
 
@@ -86,4 +146,6 @@ Select only a reviewed converter under `tools/`. Omit `--export` while iterating
 
 Inspect `stage`, `errors`, `audit`, `log` and `next_action`. The latest status is in `build/port-state.json`, prior stage records in `build/port-history.jsonl`, and latest process output in `build/port-*.log`. Fix the cause, add a regression test and rerun the workflow from conversion. The AI performs repairs. The runner never edits implementation or expectations to make a failed test pass. Report the actual tested platforms, unresolved deviations and local artifacts.
 
-Coverage establishes consistency with the supplied source inventory and selected observations. It cannot detect an omitted source feature that never entered the inventory. Compare representative original and exported sessions, including visuals, sound, controls, persistence and failure paths, before claiming fidelity. See [the isolated integration fixtures](../tools/tests/test_games.py).
+After export and comparisons, run `uv run --project tools vnkit audit --fidelity --json`. This final check recomputes coverage and evidence against local files. It fails without a current successful export or if any unit lacks proof. An intermediate `verified` or `exported` stage permits comparisons while the port is partial. The ordinary contract audit and kit CI require no private evidence.
+
+The tool checks file contents by hash, case identity and evidence links. The agent must assess the comparisons themselves, declare complete dependencies and justify equivalent behavior. Coverage establishes consistency with the supplied source inventory and selected observations. It cannot detect an omitted source feature that never entered the inventory. Compare representative original and exported sessions, including visuals, sound, controls, persistence and failure paths, before claiming fidelity. See [the isolated integration fixtures](../tools/tests/test_games.py).
