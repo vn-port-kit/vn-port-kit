@@ -145,8 +145,13 @@ ruby rendering, z-order and clipping.
 - **Python tests** on `ubuntu-latest`: `uv sync`, `pytest`, `build_demo.py --check`,
   `vnkit validate-ir`
 - **Export** on `macos-latest`: installs Godot 4.7.2 + export templates, exports
-  macOS and Windows builds, smoke-tests the exported macOS app headlessly and
-  uploads both artifacts
+  macOS and Windows builds, smoke-tests the exported macOS app headlessly
+  (`--headless -- --smoke`) and uploads both artifacts
+
+Latest verified run: [run 50220438181](https://github.com/alphaorderly/vn-port-kit/actions/runs/50220438181)
+on `main` — **success**: GDScript tests on Ubuntu, macOS and Windows; Python
+tooling tests & demo freshness; macOS + Windows export with exported-app smoke
+test.
 
 ## 7. Review pass
 
