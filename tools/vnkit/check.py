@@ -1,0 +1,234 @@
+"""Lightweight universal integrity checker for Godot 4 game ports.
+
+Checks invariants that apply to any port regardless of genre, script format or
+UI structure:
+- `project.godot` exists and `run/main_scene` points to an existing scene.
+- Every JSON file under `game/data/` parses cleanly without duplicate keys.
+- If `game/data/text/*.json` exists: validates locale table structure, neutral
+  markup syntax/nesting, and cross-locale key completeness.
+- If `game/data/manifest.json` exists: verifies every `res://` asset exists on
+  disk inside the project and is not a Godot sidecar file.
+- Rejects references to `res://original/` in `project.godot` or `game/`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import markup
+from .jsonio import loads
+
+_DISALLOWED_ROOTS = frozenset({"original", "tools", "tests", "build", "docs", "scripts"})
+
+
+@dataclass
+class CheckReport:
+    """Result of checking a Godot port workspace."""
+
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    stats: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors
+
+
+def _res_path(root: Path, value: str) -> Path | None:
+    if not isinstance(value, str) or not value.startswith("res://"):
+        return None
+    rel = value[len("res://"):]
+    if not rel:
+        return None
+    path = (root / rel).resolve()
+    if not path.is_relative_to(root) or path == root:
+        return None
+    if path.relative_to(root).parts[0] in _DISALLOWED_ROOTS:
+        return None
+    return path
+
+
+def _read_main_scene(project_godot: Path) -> str:
+    section = ""
+    for raw in project_godot.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if line.startswith("[") and line.endswith("]"):
+            section = line
+            continue
+        if section != "[application]":
+            continue
+        key, sep, val = line.partition("=")
+        if sep and key.strip() == "run/main_scene":
+            cleaned = val.partition(";")[0].strip()
+            if len(cleaned) >= 2 and cleaned[0] == '"' and cleaned[-1] == '"':
+                return cleaned[1:-1]
+            return cleaned
+    return ""
+
+
+def _iter_manifest_res_paths(node: Any, prefix: str = "") -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    if isinstance(node, dict):
+        for k, v in node.items():
+            label = f"{prefix}.{k}" if prefix else str(k)
+            found.extend(_iter_manifest_res_paths(v, label))
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            found.extend(_iter_manifest_res_paths(v, f"{prefix}[{i}]"))
+    elif isinstance(node, str) and node.startswith("res://"):
+        found.append((prefix, node))
+    return found
+
+
+def check_project(root: str | Path, *, default_locale: str = "") -> CheckReport:
+    """Checks project configuration, JSON data, locale text tables and optional manifest."""
+    root = Path(root).resolve()
+    report = CheckReport()
+    errors = report.errors
+    warnings = report.warnings
+
+    # 1. project.godot & main scene.
+    project_file = root / "project.godot"
+    if not project_file.is_file():
+        errors.append(f"project.godot not found at {root}")
+        return report
+
+    project_text = project_file.read_text(encoding="utf-8")
+    if "res://original/" in project_text:
+        errors.append("project.godot must not reference res://original/")
+
+    main_scene = _read_main_scene(project_file)
+    scene_path = _res_path(root, main_scene)
+    if scene_path is None or not scene_path.is_file() or scene_path.suffix.lower() not in (".tscn", ".scn"):
+        errors.append(f"project.godot: run/main_scene must point to an existing scene (got {main_scene!r})")
+
+    # 2. Check for accidental references to res://original/ in game/ scripts/scenes.
+    game_dir = root / "game"
+    if game_dir.is_dir():
+        for path in sorted(game_dir.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in (".gd", ".tscn", ".tres", ".json"):
+                continue
+            try:
+                content = path.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            if "res://original/" in content:
+                rel = path.relative_to(root).as_posix()
+                errors.append(f"{rel}: must not reference res://original/ at runtime")
+
+    # 3. Validate all JSON files under game/data/ for syntax and duplicate keys.
+    data_dir = game_dir / "data"
+    json_count = 0
+    if data_dir.is_dir():
+        for path in sorted(data_dir.rglob("*.json")):
+            json_count += 1
+            try:
+                parsed = loads(path.read_text(encoding="utf-8"))
+                if parsed is None:
+                    errors.append(f"{path.relative_to(root).as_posix()}: JSON root cannot be null")
+            except (OSError, ValueError) as exc:
+                errors.append(f"{path.relative_to(root).as_posix()}: invalid JSON: {exc}")
+
+    # 4. Optional locale text tables under game/data/text/*.json.
+    text_dir = data_dir / "text"
+    tables: dict[str, dict[str, str]] = {}
+    if text_dir.is_dir():
+        for path in sorted(text_dir.glob("*.json")):
+            locale = path.stem
+            try:
+                raw = loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue  # Already recorded in step 3.
+            if not isinstance(raw, dict):
+                errors.append(f"text[{locale}]: root must be a JSON object")
+                continue
+            table: dict[str, str] = {}
+            for key, value in raw.items():
+                if not isinstance(value, str):
+                    errors.append(f"text[{locale}]: value for {key!r} must be a string")
+                    continue
+                table[str(key)] = value
+            tables[locale] = table
+
+    if tables:
+        primary = default_locale if default_locale in tables else ("ja" if "ja" in tables else sorted(tables)[0])
+        if default_locale and default_locale not in tables:
+            errors.append(f"text: requested default locale {default_locale!r} not found in {sorted(tables)}")
+        primary_table = tables[primary]
+
+        # Inspect markup in primary table and compare against all other locales.
+        primary_info: dict[str, markup.MarkupInfo] = {}
+        for key, source in primary_table.items():
+            try:
+                primary_info[key] = markup.inspect(source)
+            except ValueError as exc:
+                errors.append(f"text[{primary}] {key}: markup: {exc}")
+
+        for locale, table in sorted(tables.items()):
+            if locale == primary:
+                continue
+            extra_keys = sorted(k for k in table if k not in primary_table)
+            if extra_keys:
+                sample = ", ".join(extra_keys[:5])
+                more = "" if len(extra_keys) <= 5 else f" (+{len(extra_keys) - 5})"
+                warnings.append(f"text[{locale}]: {len(extra_keys)} key(s) not in {primary}: {sample}{more}")
+
+            for key, source in primary_table.items():
+                if not source.strip():
+                    continue
+                val = table.get(key, "")
+                if not val.strip():
+                    if key.startswith("__ui."):
+                        warnings.append(f"text[{locale}]: missing UI key {key!r}")
+                    else:
+                        errors.append(f"text[{locale}]: missing or empty text id {key!r}")
+                    continue
+                try:
+                    actual = markup.inspect(val)
+                except ValueError as exc:
+                    errors.append(f"text[{locale}] {key}: markup: {exc}")
+                    continue
+                expected = primary_info.get(key)
+                if expected is not None:
+                    if expected.variables != actual.variables:
+                        warnings.append(f"text[{locale}] {key}: placeholder counts differ from {primary}")
+                    elif expected.pauses != actual.pauses:
+                        warnings.append(f"text[{locale}] {key}: pause tags differ from {primary}")
+
+            for key in extra_keys:
+                val = table[key]
+                if not val.strip():
+                    continue
+                try:
+                    markup.inspect(val)
+                except ValueError as exc:
+                    errors.append(f"text[{locale}] {key}: markup: {exc}")
+
+    # 5. Optional manifest.json asset existence check.
+    manifest_path = data_dir / "manifest.json"
+    manifest_assets = 0
+    if manifest_path.is_file():
+        try:
+            manifest_raw = loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            manifest_raw = None
+        if manifest_raw is not None:
+            for label, value in _iter_manifest_res_paths(manifest_raw):
+                manifest_assets += 1
+                target = _res_path(root, value)
+                if target is None:
+                    errors.append(f"manifest[{label}]: invalid project res:// path: {value}")
+                elif not target.is_file():
+                    errors.append(f"manifest[{label}]: missing asset file: {value}")
+                elif target.suffix.lower() in (".import", ".uid"):
+                    errors.append(f"manifest[{label}]: points to Godot sidecar file: {value}")
+
+    report.stats.update({
+        "json_files": json_count,
+        "locales": len(tables),
+        "text_keys": max((len(t) for t in tables.values()), default=0),
+        "manifest_assets": manifest_assets,
+    })
+    return report

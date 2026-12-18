@@ -1,6 +1,0 @@
-{
-  "starter": {
-    "input": {"choices": [], "locale": "ja"},
-    "expect": {"script": "main", "lines": ["t_0001"], "flags": {}}
-  }
-}

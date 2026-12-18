@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Captures real GPU-rendered PNG screenshots of the project or exported macOS app
-# for visual inspection (`VERIFIED_EXPORT` / `vnkit port --verify-capture`).
+# by running `port_smoke(runner)` in a windowed OpenGL3 Godot process.
 #
 # Usage:
-#   ./scripts/capture.sh [--out build/port/captures] [--case <name>] [--exported]
+#   ./scripts/capture.sh [--out build/captures] [--case <name>] [--exported]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-OUT="build/port/captures"
+OUT="build/captures"
 CASE_NAME=""
 USE_EXPORTED=0
 
@@ -20,7 +20,41 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+resolve_macos_export() {
+  python3 - <<'PY'
+from pathlib import Path
+import sys
+
+presets = Path("export_presets.cfg")
+if presets.is_file():
+    section = name = path = ""
+    for raw in presets.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if line.startswith("[") and line.endswith("]"):
+            if section.startswith("[preset.") and not section.endswith(".options]") and name == "macOS" and path:
+                print(path)
+                sys.exit(0)
+            section, name, path = line, "", ""
+            continue
+        if not (section.startswith("[preset.") and not section.endswith(".options]")):
+            continue
+        k, sep, v = line.partition("=")
+        if not sep:
+            continue
+        k, v = k.strip(), v.strip().strip('"')
+        if k == "name":
+            name = v
+        elif k == "export_path":
+            path = v
+    if section.startswith("[preset.") and not section.endswith(".options]") and name == "macOS" and path:
+        print(path)
+        sys.exit(0)
+print("build/macos/VNPortKit.zip")
+PY
+}
+
 mkdir -p "$OUT"
+touch "$OUT/.gdignore"
 ABS_OUT="$(python3 -c 'import sys; from pathlib import Path; print(Path(sys.argv[1]).resolve())' "$OUT")"
 ARGS=(--smoke "--capture-dir=$ABS_OUT")
 if [[ -n "$CASE_NAME" ]]; then
@@ -29,10 +63,10 @@ fi
 
 if [[ "$USE_EXPORTED" == 1 ]]; then
   if [[ "$(uname -s)" != "Darwin" ]]; then
-    echo "error: --exported auto-unzip currently supports macOS hosts; run your exported binary directly with -- ${ARGS[*]}" >&2
+    echo "error: --exported auto-unzip supports macOS hosts; run your exported binary directly with -- ${ARGS[*]}" >&2
     exit 1
   fi
-  MAC_ZIP="$(python3 -c 'from pathlib import Path; import sys; sys.path.insert(0, "tools"); from vnkit import proof; print(proof.artifacts(Path("."))["macos"])')"
+  MAC_ZIP="$(resolve_macos_export)"
   if [[ ! -s "$MAC_ZIP" ]]; then
     echo "error: exported macOS archive not found: $MAC_ZIP" >&2
     exit 1

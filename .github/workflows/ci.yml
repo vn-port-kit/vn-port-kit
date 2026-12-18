@@ -42,7 +42,6 @@ jobs:
           mkdir -p "$HOME/godot"
           unzip -q godot.zip -d "$HOME/godot"
           xattr -dr com.apple.quarantine "$HOME/godot/Godot.app" 2>/dev/null || true
-          # Keep the binary inside its .app bundle (macOS kills it when moved out).
           ln -sf "$HOME/godot/Godot.app/Contents/MacOS/Godot" "$HOME/godot/godot"
           echo "$HOME/godot" >> "$GITHUB_PATH"
 
@@ -65,22 +64,14 @@ jobs:
       - name: Import project
         run: python scripts/check_godot.py import godot --headless --path . --import
 
-      - name: Run GDScript test suite
+      - name: Run GDScript toolkit test suite
         run: python scripts/check_godot.py suite godot --headless --path . --script res://tests/run_tests.gd
 
-      - name: Install uv for isolated game fixtures
-        if: runner.os == 'Linux'
-        uses: astral-sh/setup-uv@v7
-
-      - name: Exercise all game modes
-        if: runner.os == 'Linux'
-        run: uv run --project tools pytest -q tools/tests/test_games.py
-
-      - name: Headless smoke playthrough
+      - name: Headless smoke test
         run: python scripts/check_godot.py smoke godot --headless --path . -- --smoke
 
   python-tests:
-    name: Python tooling tests & contract audit
+    name: Python helper tests & project check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -95,11 +86,8 @@ jobs:
       - name: Run pytest
         run: uv run --project tools pytest
 
-      - name: Validate committed IR scripts
-        run: uv run --project tools vnkit validate-ir --config game/title.tres
-
-      - name: Audit the ported title contract
-        run: uv run --project tools vnkit audit --root . --config res://game/title.tres
+      - name: Check starter project integrity
+        run: uv run --project tools vnkit check --root .
 
   export:
     name: Export macOS & Windows builds

@@ -1,12 +1,4 @@
-"""Inspect VNText neutral markup for syntax, variables and pacing tags.
-
-Syntax and tag nesting are validated strictly in every locale. Variable
-placeholders (`[name]`, `[var=key]`) must match the default locale (order may
-change). Locale-specific typography (`[ruby=...]`, `[br]`, `[b]`, `[i]`,
-`[color=...]`) may differ freely across translations, while pause tag counts
-(`[w=...]`, `[wc]`) are tracked separately so differences can be reported as
-warnings without blocking natural translations.
-"""
+"""Inspect VNText neutral markup for syntax, variables and pacing tags."""
 
 from __future__ import annotations
 
@@ -43,7 +35,11 @@ def inspect(text: str) -> MarkupInfo:
             if has_eq and not value:
                 raise ValueError(f"empty {name}")
             stack.append(name)
-        elif token in ("/b", "/i", "/color", "/ruby"):
+        elif name == "size" and has_eq:
+            if not value.isdecimal() or int(value) <= 0:
+                raise ValueError(f"invalid size [{token}]")
+            stack.append("size")
+        elif token in ("/b", "/i", "/color", "/ruby", "/size"):
             if not stack or stack.pop() != name[1:]:
                 raise ValueError(f"unexpected [{token}]")
         elif token in ("wc", "w") or (name == "w" and has_eq):
@@ -56,6 +52,6 @@ def inspect(text: str) -> MarkupInfo:
 
 
 def signature(text: str) -> tuple[Counter[str], Counter[str]]:
-    """Backwards-compatible helper returning `(variables, pauses)` after validation."""
+    """Returns `(variables, pauses)` after syntax validation."""
     info = inspect(text)
     return info.variables, info.pauses
