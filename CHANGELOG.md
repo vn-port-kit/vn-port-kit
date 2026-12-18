@@ -61,10 +61,10 @@ All notable changes to this project are documented here. The format follows
     custom title screen and custom textbox overrides.
   - Generated illustration, music, SE and voice assets.
 - **Tests**
-  - 109 headless GDScript tests (`tests/run_tests.gd`) including demo end-to-end
-    golden trace and UI component behaviour.
-  - 43 Python tests (`tools/tests/`) covering XP3, text tables, KAG compiler,
-    CLI and demo data freshness.
+  - 116 headless GDScript tests (`tests/run_tests.gd`) including demo end-to-end
+    golden trace, audio buses/volumes and UI component behaviour.
+  - 76 Python tests (`tools/tests/`) covering XP3, text tables, KAG compiler,
+    IR/condition validation parity, CLI and demo data freshness.
 - **Docs & CI**
   - README, design, porting guide, IR spec, adapter guide, UI contract guide,
     verification log; GitHub Actions workflow for tests and macOS/Windows exports.
