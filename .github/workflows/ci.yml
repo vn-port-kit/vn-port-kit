@@ -84,7 +84,7 @@ jobs:
         run: uv run --project tools python tools/build_demo.py --check
 
       - name: Validate committed IR scripts
-        run: uv run --project tools vnkit validate-ir game/data/scripts
+        run: uv run --project tools vnkit validate-ir demo/data/scripts
 
   export:
     name: Export macOS & Windows builds

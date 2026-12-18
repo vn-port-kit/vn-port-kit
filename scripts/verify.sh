@@ -18,6 +18,6 @@ echo "==> Demo data freshness"
 uv run --project tools python tools/build_demo.py --check
 
 echo "==> IR validation"
-uv run --project tools vnkit validate-ir game/data/scripts
+uv run --project tools vnkit validate-ir demo/data/scripts
 
 echo "All checks passed."

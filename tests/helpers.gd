@@ -189,12 +189,12 @@ func cleanup() -> void:
 
 # --- Demo title helpers ---------------------------------------------------------
 
-## Creates a context for the bundled demo title (`res://game/title.tres`) with an
+## Creates a context for the bundled demo title (`res://demo/title.tres`) with an
 ## isolated user directory and the real plugin registry. When [param plugin_score]
 ## is >= 0 the `star_brew` plugin is overridden to always return that score (used
 ## to exercise the good / normal branches deterministically).
 static func make_demo_context(user_dir: String, plugin_score: int = -1) -> VNContext:
-	var cfg: VNConfig = load("res://game/title.tres") as VNConfig
+	var cfg: VNConfig = load("res://demo/title.tres") as VNConfig
 	var ctx: VNContext = VNContext.create(cfg, {"user_dir": user_dir, "rng_seed": 4242})
 	if plugin_score >= 0:
 		ctx.register_plugin("star_brew", func(_args: Dictionary): ctx.runtime.complete_plugin(plugin_score))

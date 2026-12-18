@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the demo title's data files from tools/demo_source + game/assets.
+"""Builds the demo title's data files from tools/demo_source + demo/assets.
 
 Pipeline (the same one a real port follows):
 
@@ -8,7 +8,7 @@ Pipeline (the same one a real port follows):
 3. Run the KiriKiri adapter on the archive: compile scenario/*.ks to `.vns` IR,
    generate `text/ja.json` and `manifest.json`.
 4. Merge `tools/demo_source/translations.csv` (ko/en + UI strings) into the tables.
-5. Write the results to `game/data/` (or compare in `--check` mode for CI).
+5. Write the results to `demo/data/` (or compare in `--check` mode for CI).
 
 Usage:
     uv run --project tools python tools/build_demo.py
@@ -30,8 +30,9 @@ from vnkit.adapters import kirikiri  # noqa: E402
 from vnkit.xp3 import pack_directory  # noqa: E402
 
 SOURCE = ROOT / "tools" / "demo_source"
-DATA = ROOT / "game" / "data"
-ASSETS = ROOT / "game" / "assets"
+DATA = ROOT / "demo" / "data"
+ASSETS = ROOT / "demo" / "assets"
+RES_PREFIX = "res://demo/assets"
 DEFAULT_XP3 = ROOT / "build" / "demo_source.xp3"
 
 
@@ -42,7 +43,7 @@ def build_into(out_dir: Path, xp3_path: Path) -> kirikiri.BuildReport:
         shutil.copytree(SOURCE / "scenario", src / "scenario")
         shutil.copytree(ASSETS, src / "assets")
         pack_directory(src, xp3_path)
-    return kirikiri.build(None, out_dir, translations=SOURCE / "translations.csv", xp3=xp3_path)
+    return kirikiri.build(None, out_dir, translations=SOURCE / "translations.csv", res_prefix=RES_PREFIX, xp3=xp3_path)
 
 
 def compare_dirs(expected: Path, actual: Path) -> list[str]:
@@ -58,9 +59,9 @@ def compare_dirs(expected: Path, actual: Path) -> list[str]:
         a = expected / rel
         b = actual / rel
         if not a.exists():
-            diffs.append(f"missing in game/data: {rel}")
+            diffs.append(f"missing in demo/data: {rel}")
         elif not b.exists():
-            diffs.append(f"stale file in game/data: {rel}")
+            diffs.append(f"stale file in demo/data: {rel}")
         elif a.read_bytes() != b.read_bytes():
             diffs.append(f"content differs: {rel}")
     return diffs
@@ -68,7 +69,7 @@ def compare_dirs(expected: Path, actual: Path) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build demo data from the KiriKiri demo source.")
-    parser.add_argument("--check", action="store_true", help="Build into a temp folder and verify game/data is up to date.")
+    parser.add_argument("--check", action="store_true", help="Build into a temp folder and verify demo/data is up to date.")
     parser.add_argument("--xp3-out", default=str(DEFAULT_XP3), help="Where to write the packed demo XP3 archive.")
     args = parser.parse_args(argv)
     xp3_path = Path(args.xp3_out)
@@ -79,11 +80,11 @@ def main(argv: list[str] | None = None) -> int:
             report = build_into(out, xp3_path)
             diffs = compare_dirs(out, DATA)
         if diffs:
-            print("game/data is out of date; run: uv run --project tools python tools/build_demo.py", file=sys.stderr)
+            print("demo/data is out of date; run: uv run --project tools python tools/build_demo.py", file=sys.stderr)
             for diff in diffs:
                 print("  - " + diff, file=sys.stderr)
             return 1
-        print(f"game/data is up to date ({report.text_count} text ids, scripts: {', '.join(report.scripts)})")
+        print(f"demo/data is up to date ({report.text_count} text ids, scripts: {', '.join(report.scripts)})")
         return 0
 
     report = build_into(DATA, xp3_path)

@@ -107,14 +107,15 @@ original data ──(adapter: XP3/KAG → IR)──▶ scripts/*.vns + text/*.js
                 ▼                                     │
 ┌────────────── UI layer (title-owned, replaceable) ─────────────────┐
 │ VNAppRoot · VNRegistry overrides · VNScreenBase contracts          │
-│ default screens/components · VNTheme · game/ui/* · game/gameplay/* │
+│ default screens/components · VNTheme · demo/ui/* · demo/gameplay/* │
 └────────────────────────────────────────────────────────────────────┘
 ```
 
 - **Core** (`addons/vnkit/core/`): `VNRuntime` executes IR; `VNFlow` owns the
   title ↔ game ↔ gallery flow; services cover text, locale tables, saves,
   profile/settings, assets and audio. The `VN` autoload (`vn_game.gd`) only boots
-  a `VNContext` from `game/title.tres`, registers plugins and ticks the runtime.
+  a `VNContext` from the configured `VNConfig` (`res://demo/title.tres` here, or
+  `res://game/title.tres` for your port), registers plugins and ticks the runtime.
 - **Contracts** (`addons/vnkit/contracts/`): `VNRegistry` (override resolution),
   `VNScreenBase`, `VNTitleScreen`, `VNAdvScreen`, `VNGalleryScreen`, `VNUiIds`.
 - **Default UI** (`addons/vnkit/ui_default/`): theme, `VNTextLabel` (ruby),
@@ -124,9 +125,9 @@ original data ──(adapter: XP3/KAG → IR)──▶ scripts/*.vns + text/*.js
   recorder used for golden tests.
 - **Adapters** (`tools/vnkit/`): KiriKiri/KAG-subset compiler, XP3 reader/writer,
   text-table CSV workbench and the `vnkit` CLI.
-- **Demo** (`game/`): config (`title.tres`), generated data (`game/data/`),
-  generated assets (`game/assets/`), UI overrides (`game/ui/`) and plugins
-  (`game/gameplay/`).
+- **Demo** (`demo/`): the bundled demo title — config (`title.tres`), generated
+  data (`demo/data/`), generated assets (`demo/assets/`), UI overrides
+  (`demo/ui/`) and plugins (`demo/gameplay/`).
 
 ### Repository layout
 
@@ -136,17 +137,24 @@ addons/vnkit/
   contracts/       VNRegistry, VNScreenBase, VNTitleScreen, VNAdvScreen, VNGalleryScreen
   ui_default/      theme, components, screens, app root
   devtools/        VNDebugOverlay, VNTraceRecorder
-game/              demo title: title.tres, main.tscn, data/, assets/, ui/, gameplay/
+demo/              bundled demo title: title.tres, main.tscn, data/, assets/, ui/, gameplay/
 tests/             GDScript test suite, golden trace, visual tour
 tools/             Python package `vnkit`, CLI, demo source, art/audio generators, tests
 docs/              DESIGN.md, PORTING_GUIDE.md, IR_SPEC.md, ADAPTERS.md, UI_CONTRACTS.md, images/
 .github/workflows/ CI: tests on Linux/macOS/Windows, Python tests, macOS+Windows exports
 ```
 
+The kit's defaults (`VNConfig.data_root`, `asset_root`, `plugins_script`, the
+adapter's `--res-prefix` and the `VN` autoload's fallback config path) assume
+`res://game/...` — the folder where **your** ported title lives. The bundled demo
+keeps its own `demo/` folder so it can stay as a reference or be deleted.
+
 ## Porting a title
 
-1. Copy the template, keep `addons/vnkit/`, and edit `game/title.tres`
-   (metadata, locales, characters, UI overrides, plugin script).
+1. Scaffold your title folder: `./scripts/new_title.sh` copies `demo/` to `game/`
+   and rewrites `res://demo/` → `res://game/` in the copied files and
+   `project.godot`. Edit `game/title.tres` (metadata, locales, characters, UI
+   overrides, plugin script).
 2. Compile the original data:
    `uv run --project tools vnkit build-kirikiri <src|--xp3 game.xp3> --out game/data`.
    For non-KiriKiri engines, implement an adapter exposing the same artefacts
@@ -157,7 +165,8 @@ docs/              DESIGN.md, PORTING_GUIDE.md, IR_SPEC.md, ADAPTERS.md, UI_CONT
 4. Play through with the default skeleton to validate IR, text, manifest and
    saves before writing any UI code.
 5. Replace only what your title needs via `ui_overrides`: theme, components,
-   screens (see the demo's `game/ui/title_screen.gd` and `textbox_view.gd`).
+   screens (see the demo's `demo/ui/title_screen.gd` and `textbox_view.gd`,
+   copied to `game/ui/` by the scaffold script).
 6. Put bespoke gameplay in `game/gameplay/` behind `plugin` instructions (see
    `game/gameplay/star_brew.gd`).
 7. Test, export, and check the release checklist in
@@ -184,7 +193,7 @@ Everything below is reproducible from a clean checkout; see
   116 passed** (core, audio, UI components, demo end-to-end with golden trace)
 - `uv run --project tools pytest` → **76 passed** (XP3, text tables, KAG
   compiler, IR/condition parity, CLI, demo freshness and translation coverage)
-- `uv run --project tools python tools/build_demo.py --check` → `game/data` is
+- `uv run --project tools python tools/build_demo.py --check` → `demo/data` is
   up to date with the demo source
 - Exports: macOS universal `.zip` (x86_64 + arm64, ad-hoc signed) and Windows
   x64 `.exe`; the exported macOS app launches headlessly and exits cleanly
@@ -198,7 +207,8 @@ Everything below is reproducible from a clean checkout; see
   NScripter, …) and proprietary image/audio formats need adapter-side extractors.
 - Horizontal text only; vertical writing and full kinsoku are future work.
 - Fonts are resolved from OS `SystemFont` chains (no font files bundled). Bundle
-  licensed fonts under `game/assets/fonts/` for pixel-identical typography.
+  licensed fonts under `game/assets/fonts/` (or `demo/assets/fonts/`) for
+  pixel-identical typography.
 - macOS builds are ad-hoc signed by default; configure Developer ID +
   notarization in `export_presets.cfg` for distribution outside the repo.
 

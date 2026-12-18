@@ -2,11 +2,11 @@ class_name VNConfig
 extends Resource
 ## Per-title configuration for a VN Port Kit project.
 ##
-## One [VNConfig] resource (usually `res://game/title.tres`) describes everything
-## the kit needs to boot a title: metadata, locales, character display names,
-## UI overrides and where data lives. Porters edit this file (or the demo's
-## counterpart) when starting a new title; the addon itself never hardcodes
-## title-specific values.
+## One [VNConfig] resource (usually `res://game/title.tres` for your port; the
+## bundled demo uses `res://demo/title.tres`) describes everything the kit needs
+## to boot a title: metadata, locales, character display names, UI overrides and
+## where data lives. Porters edit this file (or the demo's counterpart) when
+## starting a new title; the addon itself never hardcodes title-specific values.
 
 ## Title shown on the title screen and in save metadata.
 @export var title: String = "Untitled VN"

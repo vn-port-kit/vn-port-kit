@@ -3,7 +3,8 @@
 **Definition.** A Godot 4 starter kit for porting Japanese visual novels to
 macOS and multilingual Windows. It ships a UI-agnostic VN runtime, a replaceable
 default UI skeleton, an offline adapter toolchain and a complete demo title.
-Porters keep `addons/vnkit/` as a library and live in `game/`.
+Porters keep `addons/vnkit/` as a library and live in `game/`; the bundled demo
+title lives in `demo/`.
 
 **Goals**
 
@@ -41,7 +42,7 @@ original data ──(offline adapter: XP3/KAG, …)──▶ scripts/*.vns (IR) 
 │ VNAppRoot + VNRegistry (overrides) + VNScreenBase contracts                     │
 │ default screens (title / adv / gallery) + components (stage, textbox, choices, │
 │ backlog, save/load, settings, pause, confirm) + VNTheme + VNTextLabel (ruby)    │
-│ game/ui/* overrides, game/gameplay/* Mode B plugins                            │
+│ demo/ui/* overrides, demo/gameplay/* Mode B plugins                            │
 └─────────────────────────────────────────────────────────────────────────────────┘
 ```
 

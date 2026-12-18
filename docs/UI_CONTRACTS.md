@@ -33,10 +33,10 @@ default screen assemblies.
 `VNConfig.ui_overrides`:
 
 ```gdscript
-# game/title.tres (excerpt)
+# demo/title.tres (excerpt)
 ui_overrides = {
-    "screen:title": "res://game/ui/title_screen.tscn",
-    "component:textbox": "res://game/ui/textbox_view.tscn",
+    "screen:title": "res://demo/ui/title_screen.tscn",
+    "component:textbox": "res://demo/ui/textbox_view.tscn",
 }
 ```
 
@@ -50,7 +50,8 @@ ui_overrides = {
 ## 2. Screens
 
 `VNAppRoot` (`addons/vnkit/ui_default/app_root.gd`, attached to
-`game/main.tscn`) swaps the active base screen whenever `VNFlow.screen` changes
+`demo/main.tscn`; your port's `game/main.tscn`) swaps the active base screen
+whenever `VNFlow.screen` changes
 (`bus.screen_changed`). Screens are full-rect `Control`s.
 
 ### `VNScreenBase`
@@ -123,7 +124,8 @@ Subscribes to `bg_changed`, `char_shown`, `char_hidden`, `chars_hidden_all`,
   is complete it returns `false` so the screen sends the `advance` intent.
 - Style hooks for subclasses: `_create_panel_style() -> StyleBox` and
   `_create_nameplate_style(accent: Color) -> StyleBox`. The demo's
-  `game/ui/textbox_view.gd` overrides only these hooks plus the indicator glyph.
+  `demo/ui/textbox_view.gd` (copied to `game/ui/` by `scripts/new_title.sh`)
+  overrides only these hooks plus the indicator glyph.
 
 ### `VNTextLabel` and ruby
 
@@ -191,13 +193,14 @@ night-sky palette and **locale-aware `SystemFont` chains**:
 
 `VNAppRoot` rebuilds and reassigns the theme when the locale changes, so every
 default screen follows the new language's typography. To ship custom fonts,
-place licensed font files under `game/assets/fonts/` and override the theme on
+place licensed font files under `game/assets/fonts/` (or `demo/assets/fonts/`
+for the demo) and override the theme on
 your custom screens (or replace `VNTheme.build`).
 
 ## 6. Mode B plugin UI
 
 `VNAppRoot` sets `ctx.ui_host = self`. Plugin handlers can add any `Control`
-under it; the demo's `VNStarBrewUI` is an example (full-rect, `z_index = 100`,
+under it; the demo's `star_brew_ui.gd` is an example (full-rect, `z_index = 100`,
 localised from text ids passed in `plugin.args`). While the runtime is in
 `WAIT_PLUGIN`, the default ADV screen ignores its own input so the plugin UI
 owns the screen until it calls `ctx.runtime.complete_plugin(result)`.

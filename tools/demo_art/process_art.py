@@ -5,7 +5,7 @@
 - Character sprites keep their alpha channel, are scaled to 960 px height and
   saved as PNG.
 
-Requires ffmpeg. The processed files are committed to game/assets, so this script
+Requires ffmpeg. The processed files are committed to demo/assets, so this script
 only needs to be re-run when the raw art changes.
 """
 
@@ -18,9 +18,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "tools" / "demo_art" / "raw"
-ASSETS = ROOT / "game" / "assets"
+ASSETS = ROOT / "demo" / "assets"
 
-# (raw file, output file relative to game/assets, mode)
+# (raw file, output file relative to demo/assets, mode)
 JOBS: list[tuple[str, str, str]] = [
     ("title_bg.jpeg", "ui/title_bg.jpg", "wide"),
     ("bg_atelier_night.jpeg", "bg/bg_atelier_night.jpg", "wide"),
@@ -56,7 +56,7 @@ def main() -> int:
             continue
         dst = ASSETS / dst_rel
         convert(src, dst, mode)
-        print(f"wrote game/assets/{dst_rel} ({dst.stat().st_size} bytes)")
+        print(f"wrote demo/assets/{dst_rel} ({dst.stat().st_size} bytes)")
     return 0
 
 

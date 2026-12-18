@@ -2,7 +2,7 @@
 
 This guide walks through porting a new title with VN Port Kit. The bundled demo
 ("星降るアトリエ") follows exactly the same steps; its sources live in
-`tools/demo_source/`, `game/` and `tools/build_demo.py`.
+`tools/demo_source/`, `demo/` and `tools/build_demo.py`.
 
 ## 0. Prerequisites
 
@@ -12,21 +12,39 @@ This guide walks through porting a new title with VN Port Kit. The bundled demo
 
 ## 1. Start from the template
 
-Copy or fork this repository, then rename/replace the demo:
+Copy or fork this repository. The bundled demo lives in `demo/`; **your** ported
+title goes in `game/` — the kit's defaults (`VNConfig`, the adapter's
+`--res-prefix`, the `VN` autoload fallback) already assume `res://game/...`.
 
 ```
 addons/vnkit/     keep as-is (or update as a submodule)
-game/             your title lives here
+demo/             bundled demo title (reference example; safe to delete later)
+game/             your title lives here (created by the scaffold script)
 tools/            adapter CLI + your title's build script
 tests/            keep the kit tests; add title-specific tests
 ```
 
+Scaffold `game/` from the demo — it copies `demo/` to `game/` and rewrites
+`res://demo/` → `res://game/` in `project.godot` and the copied files:
+
+```bash
+./scripts/new_title.sh
+```
+
+Then replace the demo content with your own title. `demo/ui/*.gd` and
+`demo/gameplay/*.gd` deliberately avoid `class_name`, so `demo/` and `game/` can
+coexist while you keep the demo around as a reference (the test suite passes in
+both states).
+
 Remove demo-specific files when you no longer need them:
 
 - `tools/demo_source/`, `tools/demo_art/`, `tools/build_demo.py`
-- `game/data/*`, `game/assets/*`, `game/ui/*`, `game/gameplay/*`
-- `tests/test_demo_e2e.gd`, `tests/golden/demo_trace.json`
+- `demo/` (the whole folder), `tests/test_demo_e2e.gd`, `tests/golden/demo_trace.json`
 - `docs/images/*` (replace with your own screenshots)
+
+If you delete `demo/`, also repoint the `res://demo/...` paths in
+`tests/helpers.gd`, `tests/visual_tour.gd` and `tests/test_ui_registry.gd` to
+`res://game/...` (or replace those tests with your own fixtures).
 
 Keep `game/main.tscn` (it only attaches `VNAppRoot`) and `game/title.tres`
 (edit it in place).
@@ -135,13 +153,15 @@ Pick the level of customisation you need (all via `ui_overrides`):
 1. **Theme tweak** — replace `VNTheme.build` usage by assigning your own theme to
    overridden screens, or bundle fonts under `game/assets/fonts/`.
 2. **Component override** — subclass a default component and change only what
-   you need. Example: `game/ui/textbox_view.gd` overrides
+   you need. Example: the demo's `demo/ui/textbox_view.gd` (copied to
+   `game/ui/textbox_view.gd` by `new_title.sh`) overrides
    `_create_panel_style()` and `_create_nameplate_style()`; it is registered as
    `"component:textbox": "res://game/ui/textbox_view.tscn"`.
 3. **Screen override** — extend the screen contract and compose components from
-   the registry. Example: `game/ui/title_screen.gd` extends `VNTitleScreen`,
-   lays out its own logo/menu/language chips and reuses the registry's
-   `component:save_load` and `component:settings` overlays.
+   the registry. Example: `demo/ui/title_screen.gd` (copied to
+   `game/ui/title_screen.gd`) extends `VNTitleScreen`, lays out its own
+   logo/menu/language chips and reuses the registry's `component:save_load` and
+   `component:settings` overlays.
 4. **Full custom ADV screen** — extend `VNAdvScreen`, subscribe to the events
    you need and send intents; see `docs/UI_CONTRACTS.md` §2.
 
@@ -172,9 +192,9 @@ func register(ctx: VNContext) -> void:
 4. For headless tests/CI, complete immediately with a deterministic value
    (the demo checks `DisplayServer.get_name() == "headless"`).
 
-`game/gameplay/star_brew.gd` + `star_brew_ui.gd` are a complete example: a
-localised overlay mini game with three options and a score that branches the
-following dialogue.
+The demo's `demo/gameplay/star_brew.gd` + `star_brew_ui.gd` (copied to
+`game/gameplay/` by `new_title.sh`) are a complete example: a localised overlay
+mini game with three options and a score that branches the following dialogue.
 
 ## 8. Verify on the target platforms
 

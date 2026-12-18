@@ -2,7 +2,8 @@ class_name VNAppRoot
 extends Control
 ## Root scene controller of a VN Port Kit project.
 ##
-## The main scene (`res://game/main.tscn`) uses this script. On `_ready()` it takes
+## The main scene (`res://demo/main.tscn` in this repo; `res://game/main.tscn`
+## in a scaffolded port) uses this script. On `_ready()` it takes
 ## the context booted by the `VN` autoload, builds the [VNRegistry], listens for
 ## [member VNFlow.screen] changes and swaps the active base screen. It also acts
 ## as the UI host for Mode B plugin overlays and installs the F1 debug overlay in
@@ -24,7 +25,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var vn: Node = get_node_or_null("/root/VN")
 	if vn == null or not bool(vn.get("booted")) or vn.get("ctx") == null:
-		_show_boot_error("VN autoload failed to boot.\nCheck the vnkit/config_path project setting and game/title.tres.")
+		_show_boot_error("VN autoload failed to boot.\nCheck the vnkit/config_path project setting and the VNConfig resource (game/title.tres or demo/title.tres).")
 		return
 	ctx = vn.get("ctx") as VNContext
 	_boot()

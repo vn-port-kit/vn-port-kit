@@ -6,7 +6,7 @@ encoded to Ogg Vorbis with ffmpeg. On macOS a Japanese voice line is rendered wi
 `say -v Kyoko`; on other systems the existing voice asset is kept.
 
 Usage: python3 tools/demo_art/gen_audio.py [--force]
-Outputs: game/assets/audio/{bgm,se,voice}/*.ogg
+Outputs: demo/assets/audio/{bgm,se,voice}/*.ogg
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT_AUDIO = ROOT / "game" / "assets" / "audio"
+OUT_AUDIO = ROOT / "demo" / "assets" / "audio"
 SR = 44100
 
 

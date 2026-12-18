@@ -3,7 +3,8 @@ extends Node
 ##
 ## The addon never hardcodes a title. `project.godot` points the autoload at a
 ## [VNConfig] through the `vnkit/config_path` project setting (default
-## `res://game/title.tres`). Unit tests bypass this node and build their own
+## `res://game/title.tres`; the bundled demo points it at
+## `res://demo/title.tres`). Unit tests bypass this node and build their own
 ## [VNContext] instances with [method VNContext.create].
 
 ## Active context, or `null` when boot failed.

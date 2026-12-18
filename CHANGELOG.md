@@ -54,8 +54,8 @@ All notable changes to this project are documented here. The format follows
     checksums), text table CSV export/import, CLI (`vnkit build-kirikiri`,
     `pack-xp3`, `extract-xp3`, `text export-csv|import-csv`, `validate-ir`).
   - Demo pipeline (`tools/build_demo.py`) that packs the demo source into an XP3
-    archive and compiles it into `game/data`.
-- **Demo title "星降るアトリエ" (`game/`)**
+    archive and compiles it into `demo/data`.
+- **Demo title "星降るアトリエ" (`demo/`)**
   - Three locales (ja/ko/en) including localised UI strings, ruby, voice,
     choices, branches, Mode B mini game plugin, CG ending, autosave/manual save,
     custom title screen and custom textbox overrides.
@@ -68,6 +68,14 @@ All notable changes to this project are documented here. The format follows
 - **Docs & CI**
   - README, design, porting guide, IR spec, adapter guide, UI contract guide,
     verification log; GitHub Actions workflow for tests and macOS/Windows exports.
+
+### Changed
+
+- The bundled demo title moved from `game/` to `demo/`. `game/` is now the
+  documented home for your ported title: `scripts/new_title.sh` copies `demo/`
+  to `game/` and rewrites `res://demo/` → `res://game/` in `project.godot` and
+  the copied files. Demo gameplay scripts no longer declare global `class_name`s,
+  so `demo/` and `game/` can coexist while the demo stays as a reference.
 
 ### Fixed
 

@@ -23,7 +23,7 @@ uv run --project tools python tools/build_demo.py --check
 
 ## Changing the demo
 
-`game/data/` is generated from `tools/demo_source/` and `game/assets/`. After
+`demo/data/` is generated from `tools/demo_source/` and `demo/assets/`. After
 editing the scenario (`tools/demo_source/scenario/*.ks`), translations
 (`tools/demo_source/translations.csv`) or assets, rebuild and commit the result:
 

@@ -153,7 +153,8 @@ layout:
 | `assets/movies/<name>.<ext>` | `movies` | `movie/<name>` |
 
 Paths in the manifest are `<res-prefix>/<relative path>` (default
-`res://game/assets`). Godot sidecar files (`.import`, `.uid`, `.tmp`) and hidden
+`res://game/assets` for your title; the bundled demo is built with
+`res://demo/assets`). Godot sidecar files (`.import`, `.uid`, `.tmp`) and hidden
 files are ignored. Folders without a mapping rule produce a warning.
 
 Runtime lookups: `bg/<id>`, `char/<char>/<pose>`, `cg/<id>`, `ui/<key>`,

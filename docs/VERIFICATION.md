@@ -64,14 +64,14 @@ Demo freshness and IR validation:
 
 ```
 $ uv run --project tools python tools/build_demo.py --check
-game/data is up to date (31 text ids, scripts: main, epilogue)
+demo/data is up to date (31 text ids, scripts: main, epilogue)
 
-$ uv run --project tools vnkit validate-ir game/data/scripts
-ok   game/data/scripts/epilogue.vns
-ok   game/data/scripts/main.vns
+$ uv run --project tools vnkit validate-ir demo/data/scripts
+ok   demo/data/scripts/epilogue.vns
+ok   demo/data/scripts/main.vns
 ```
 
-`tools/build_demo.py` packs `scenario/` + `game/assets/` into an XP3 archive
+`tools/build_demo.py` packs `scenario/` + `demo/assets/` into an XP3 archive
 (`build/demo_source.xp3`, ~4.2 MB), compiles from the archive, and merges
 `tools/demo_source/translations.csv` (80 rows: 31 scenario ids, `__var.name`,
 48 `__ui.*` strings).

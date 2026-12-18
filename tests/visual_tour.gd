@@ -70,6 +70,13 @@ func _find_child_of_type(parent: Node, type_name: String) -> Node:
 	return null
 
 
+func _find_by_meta(parent: Node, key: String, value: Variant) -> Node:
+	for child in parent.get_children():
+		if child.has_meta(key) and child.get_meta(key) == value:
+			return child
+	return null
+
+
 func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT_DIR))
 	# Keep the window frontmost: macOS throttles drawing for occluded windows, which
@@ -95,7 +102,7 @@ func _run() -> void:
 	ctx.settings.set_value("text_speed", 45.0)
 	ctx.settings.set_value("fullscreen", false)
 
-	var main_scene: PackedScene = load("res://game/main.tscn") as PackedScene
+	var main_scene: PackedScene = load("res://demo/main.tscn") as PackedScene
 	var app: VNAppRoot = main_scene.instantiate() as VNAppRoot
 	root.add_child(app)
 	await _wait(1.1)
@@ -142,7 +149,7 @@ func _run() -> void:
 		await _wait(0.16)
 	await _wait(0.8)
 	await _shot("minigame")
-	var brew_ui: VNStarBrewUI = _find_child_of_type(app, "VNStarBrewUI") as VNStarBrewUI
+	var brew_ui: Control = _find_by_meta(app, "vnkit_plugin_ui", "star_brew") as Control
 	if brew_ui != null:
 		brew_ui.call("_on_option_pressed", 0)
 	await _wait(0.7)

@@ -12,7 +12,7 @@ config_version=5
 
 config/name="VN Port Kit Demo"
 config/description="Starter template for porting Japanese visual novels to macOS and multilingual Windows with Godot 4."
-run/main_scene="res://game/main.tscn"
+run/main_scene="res://demo/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 config/use_custom_user_dir=true
@@ -38,4 +38,4 @@ textures/vram_compression/import_etc2_astc=true
 
 [vnkit]
 
-config_path="res://game/title.tres"
+config_path="res://demo/title.tres"

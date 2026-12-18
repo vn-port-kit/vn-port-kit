@@ -1,5 +1,5 @@
 extends VNTestCase
-## End-to-end tests for the bundled demo title (`game/` + `game/data` + `game/assets`).
+## End-to-end tests for the bundled demo title (`demo/` + `demo/data` + `demo/assets`).
 ##
 ## These tests run the real compiled scripts, text tables, manifest and plugin
 ## registry headlessly: no mocks, no fixtures.
