@@ -15,12 +15,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import re
 from typing import Any
 
 from . import markup
 from .jsonio import loads
 
 _DISALLOWED_ROOTS = frozenset({"original", "tools", "tests", "build", "docs", "scripts"})
+_SCENE_UID_RE = re.compile(r'\buid="([^"]+)"')
 
 
 @dataclass
@@ -48,6 +50,36 @@ def _res_path(root: Path, value: str) -> Path | None:
     if path.relative_to(root).parts[0] in _DISALLOWED_ROOTS:
         return None
     return path
+
+
+def _resolve_uid_scene(root: Path, uid: str) -> Path | None:
+    if not uid.startswith("uid://"):
+        return None
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        rel_parts = path.relative_to(root).parts
+        if any(part.startswith(".") for part in rel_parts) or rel_parts[0] in _DISALLOWED_ROOTS:
+            continue
+        suffix = path.suffix.lower()
+        if suffix == ".tscn":
+            try:
+                with path.open("r", encoding="utf-8", errors="replace") as fh:
+                    header = fh.readline()
+            except OSError:
+                continue
+            match = _SCENE_UID_RE.search(header)
+            if match and match.group(1) == uid:
+                return path
+        elif path.name.lower().endswith((".tscn.uid", ".scn.uid")):
+            try:
+                if path.read_text(encoding="utf-8", errors="replace").strip() == uid:
+                    target = path.with_suffix("")
+                    if target.is_file():
+                        return target
+            except OSError:
+                continue
+    return None
 
 
 def _read_main_scene(project_godot: Path) -> str:
@@ -95,12 +127,16 @@ def check_project(root: str | Path, *, default_locale: str = "") -> CheckReport:
         errors.append(f"project.godot not found at {root}")
         return report
 
-    project_text = project_file.read_text(encoding="utf-8")
+    try:
+        project_text = project_file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        errors.append(f"project.godot: cannot read as UTF-8: {exc}")
+        return report
     if "res://original/" in project_text:
         errors.append("project.godot must not reference res://original/")
 
     main_scene = _read_main_scene(project_file)
-    scene_path = _res_path(root, main_scene)
+    scene_path = _resolve_uid_scene(root, main_scene) if main_scene.startswith("uid://") else _res_path(root, main_scene)
     if scene_path is None or not scene_path.is_file() or scene_path.suffix.lower() not in (".tscn", ".scn"):
         errors.append(f"project.godot: run/main_scene must point to an existing scene (got {main_scene!r})")
 
@@ -108,14 +144,17 @@ def check_project(root: str | Path, *, default_locale: str = "") -> CheckReport:
     game_dir = root / "game"
     if game_dir.is_dir():
         for path in sorted(game_dir.rglob("*")):
-            if not path.is_file() or path.suffix.lower() not in (".gd", ".tscn", ".tres", ".json"):
+            if not path.is_file() or path.suffix.lower() not in (".gd", ".tscn", ".tres", ".json", ".gdshader"):
                 continue
+            rel = path.relative_to(root).as_posix()
             try:
                 content = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError as exc:
+                errors.append(f"{rel}: file is not valid UTF-8 ({exc})")
+                continue
             except OSError:
                 continue
             if "res://original/" in content:
-                rel = path.relative_to(root).as_posix()
                 errors.append(f"{rel}: must not reference res://original/ at runtime")
 
     # 3. Validate all JSON files under game/data/ for syntax and duplicate keys.
@@ -194,7 +233,7 @@ def check_project(root: str | Path, *, default_locale: str = "") -> CheckReport:
                 if expected is not None:
                     if expected.variables != actual.variables:
                         warnings.append(f"text[{locale}] {key}: placeholder counts differ from {primary}")
-                    elif expected.pauses != actual.pauses:
+                    if expected.pauses != actual.pauses:
                         warnings.append(f"text[{locale}] {key}: pause tags differ from {primary}")
 
             for key in extra_keys:

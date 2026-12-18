@@ -10,17 +10,18 @@ extends RefCounted
 ## [ruby=かんじ]漢字[/ruby]  ruby (furigana) rendered by VNTextLabel
 ## [b]...[/b] [i]...[/i] [color=#ffcc00]...[/color] [size=36]...[/size]
 ## [name] / [var=key]       variable interpolation (brackets escaped safely)
-## \[  \]  /  [lb] [rb]     literal brackets
+## \[  \]  /  [lb] [rb] [bs]  literal brackets and backslash
 ## [/codeblock]
 ## Anything else in brackets is displayed literally.
 
 const _FORMAT_TAGS: Array = ["b", "/b", "i", "/i", "/color"]
 const _ESCAPED_OPEN: String = "[lb]"
 const _ESCAPED_CLOSE: String = "[rb]"
+const _ESCAPED_BACKSLASH: String = "[bs]"
 
 
 ## Resolves `[name]` and `[var=key]` placeholders using [param vars].
-## Inserted brackets are escaped so player-supplied strings cannot inject markup.
+## Inserted brackets and backslashes are escaped so player-supplied strings cannot inject markup.
 static func resolve(markup: String, vars: Dictionary) -> String:
 	var out: String = ""
 	var i: int = 0
@@ -35,10 +36,11 @@ static func resolve(markup: String, vars: Dictionary) -> String:
 			out += ch
 			i += 1
 			continue
-		var close: int = markup.find("]", i + 1)
+		var close: int = _find_tag_close(markup, i)
 		if close < 0:
-			out += markup.substr(i)
-			break
+			out += "["
+			i += 1
+			continue
 		var inner: String = markup.substr(i + 1, close - i - 1)
 		if inner == "name":
 			out += _escape_value(_format_var(vars.get("name", "")))
@@ -71,10 +73,11 @@ static func plain_text(resolved: String) -> String:
 			out += ch
 			i += 1
 			continue
-		var close: int = resolved.find("]", i + 1)
+		var close: int = _find_tag_close(resolved, i)
 		if close < 0:
-			out += resolved.substr(i)
-			break
+			out += "["
+			i += 1
+			continue
 		var inner: String = resolved.substr(i + 1, close - i - 1)
 		match _classify(inner):
 			"br":
@@ -85,6 +88,8 @@ static func plain_text(resolved: String) -> String:
 				out += "["
 			"rb":
 				out += "]"
+			"bs":
+				out += "\\"
 			_:
 				out += "[" + inner + "]"
 		i = close + 1
@@ -113,7 +118,7 @@ static func typing_plan(resolved: String) -> Dictionary:
 			total += 1
 			i += 1
 			continue
-		var close: int = resolved.find("]", i + 1)
+		var close: int = _find_tag_close(resolved, i)
 		if close < 0:
 			bb += _ESCAPED_OPEN
 			total += 1
@@ -149,6 +154,9 @@ static func typing_plan(resolved: String) -> Dictionary:
 			"rb":
 				bb += _ESCAPED_CLOSE
 				total += 1
+			"bs":
+				bb += "\\"
+				total += 1
 			_:
 				bb += _ESCAPED_OPEN + inner + "]"
 				total += inner.length() + 2
@@ -173,9 +181,10 @@ static func referenced_vars(markup: String) -> PackedStringArray:
 		if ch != "[":
 			i += 1
 			continue
-		var close: int = markup.find("]", i + 1)
+		var close: int = _find_tag_close(markup, i)
 		if close < 0:
-			break
+			i += 1
+			continue
 		var inner: String = markup.substr(i + 1, close - i - 1)
 		if inner == "name":
 			found["name"] = true
@@ -191,18 +200,38 @@ static func referenced_vars(markup: String) -> PackedStringArray:
 
 # --- Internals ---------------------------------------------------------------
 
+static func _find_tag_close(text: String, open_idx: int) -> int:
+	var close: int = text.find("]", open_idx + 1)
+	if close < 0:
+		return -1
+	var next_open: int = text.find("[", open_idx + 1)
+	if next_open >= 0 and next_open < close:
+		return -1
+	return close
+
+
+static func _is_digits(value: String) -> bool:
+	if value.is_empty():
+		return false
+	for i in range(value.length()):
+		var c: String = value[i]
+		if c < "0" or c > "9":
+			return false
+	return true
+
+
 static func _classify(inner: String) -> String:
 	if inner == "br":
 		return "br"
 	if inner == "wc":
 		return "wc"
-	if inner == "w" or inner.begins_with("w="):
+	if inner == "w" or (inner.begins_with("w=") and _is_digits(inner.substr(2))):
 		return "w"
-	if inner.begins_with("ruby="):
+	if inner.begins_with("ruby=") and inner.length() > 5:
 		return "ruby_open"
 	if inner == "/ruby":
 		return "ruby_close"
-	if inner.begins_with("size=") and inner.substr(5).is_valid_int() and inner.substr(5).to_int() > 0:
+	if inner.begins_with("size=") and _is_digits(inner.substr(5)) and inner.substr(5).to_int() > 0:
 		return "size_open"
 	if inner == "/size":
 		return "size_close"
@@ -210,9 +239,11 @@ static func _classify(inner: String) -> String:
 		return "lb"
 	if inner == "rb":
 		return "rb"
+	if inner == "bs":
+		return "bs"
 	if inner in _FORMAT_TAGS:
 		return "format"
-	if inner.begins_with("color="):
+	if inner.begins_with("color=") and inner.length() > 6:
 		return "format_color"
 	return "unknown"
 
@@ -233,10 +264,21 @@ static func _escape_value(value: String) -> String:
 			out += _ESCAPED_OPEN
 		elif ch == "]":
 			out += _ESCAPED_CLOSE
+		elif ch == "\\":
+			out += _ESCAPED_BACKSLASH
 		else:
 			out += ch
 	return out
 
 
 static func _sanitize_attr(value: String) -> String:
-	return value.replace("]", "］").replace(" ", "　").replace("\n", "")
+	return (
+		value
+		.replace("[", "［")
+		.replace("]", "］")
+		.replace("=", "＝")
+		.replace(" ", "　")
+		.replace("\t", "　")
+		.replace("\r", "")
+		.replace("\n", "")
+	)

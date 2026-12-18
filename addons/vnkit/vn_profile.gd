@@ -172,7 +172,7 @@ func save() -> bool:
 	var data: Dictionary = {
 		"schema": 1,
 		"settings": settings.duplicate(true),
-		"read": read_ids.keys(),
+		"read": _keys_sorted(read_ids),
 		"unlocks": unlock_lists,
 		"flags": flags.duplicate(true),
 	}
@@ -199,8 +199,9 @@ func _from_dict(data: Dictionary) -> void:
 	if data.get("settings") is Dictionary:
 		for k in (data["settings"] as Dictionary):
 			settings[str(k)] = (data["settings"] as Dictionary)[k]
-	for id in data.get("read", []):
-		read_ids[str(id)] = true
+	if data.get("read") is Array:
+		for id in (data["read"] as Array):
+			read_ids[str(id)] = true
 	if data.get("unlocks") is Dictionary:
 		for cat in (data["unlocks"] as Dictionary):
 			var raw_list: Variant = (data["unlocks"] as Dictionary)[cat]

@@ -131,9 +131,18 @@ func _suffix(text: String, message: String) -> String:
 
 
 func _values_equal(a: Variant, b: Variant) -> bool:
-	# Arrays and dictionaries compare deeply with == in GDScript; numeric int/float
-	# equality is intentional (1 == 1.0).
-	return a == b
+	# Arrays and dictionaries compare deeply with == in GDScript; guard
+	# incompatible Variant types so mismatched assertions fail cleanly instead
+	# of raising a GDScript runtime error.
+	var ta: int = typeof(a)
+	var tb: int = typeof(b)
+	if ta == tb:
+		return a == b
+	if (ta == TYPE_INT or ta == TYPE_FLOAT) and (tb == TYPE_INT or tb == TYPE_FLOAT):
+		return float(a) == float(b)
+	if (ta == TYPE_STRING or ta == TYPE_STRING_NAME) and (tb == TYPE_STRING or tb == TYPE_STRING_NAME):
+		return String(a) == String(b)
+	return false
 
 
 func _show(value: Variant) -> String:

@@ -9,7 +9,7 @@ PORT_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --port-only|--game-only) PORT_ONLY=1 ;;
-    *) echo "error: unknown option: $1" >&2; exit 2 ;;
+    *) echo "error: unknown option: $arg" >&2; exit 2 ;;
   esac
 done
 

@@ -31,12 +31,18 @@ func _ready() -> void:
 	if not is_smoke:
 		return
 
+	user_dir = "user://_port_smoke/%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	if capture_dir != "" and DisplayServer.get_name() == "headless":
 		printerr("PortKit capture: FAILED (--capture-dir requires a GPU window, not --headless; use scripts/capture.sh)")
 		get_tree().quit(1)
 		return
 
-	user_dir = "user://_port_smoke/%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	if capture_dir != "" and not capture_dir.is_absolute_path() and not capture_dir.begins_with("user://") and not capture_dir.begins_with("res://"):
+		var cwd := DirAccess.open(".")
+		if cwd != null:
+			capture_dir = cwd.get_current_dir().path_join(capture_dir)
+
+	VNLog.reset_errors()
 	VNStorage.ensure_dir(user_dir)
 
 	var timeout_sec: float = float(OS.get_environment("PORT_SMOKE_TIMEOUT")) if OS.has_environment("PORT_SMOKE_TIMEOUT") else 180.0
@@ -78,7 +84,6 @@ func _run_smoke() -> void:
 		_finish(false, "main scene '%s' must implement port_smoke(runner)" % scene.name)
 		return
 
-	VNLog.reset_errors()
 	var runner := PortSmokeRunner.new()
 	runner.setup(get_tree(), user_dir, capture_dir, case_filter, Callable(self, "_reset_watchdog"))
 
@@ -87,8 +92,10 @@ func _run_smoke() -> void:
 
 	if capture_dir != "":
 		var manifest_path: String = capture_dir.path_join("captures.json")
-		VNStorage.write_json(manifest_path, {"captures": runner.captures}, true)
-		print("PortKit captures: %s (%d pngs)" % [manifest_path, runner.captures.size()])
+		if VNStorage.write_json(manifest_path, {"captures": runner.captures}, true):
+			print("PortKit captures: %s (%d pngs)" % [manifest_path, runner.captures.size()])
+		else:
+			runner.fail("failed to write capture manifest: %s" % manifest_path)
 
 	if not runner.failures.is_empty():
 		_finish(false, "; ".join(runner.failures))

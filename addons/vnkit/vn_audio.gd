@@ -40,6 +40,7 @@ func _init() -> void:
 		var bgm := AudioStreamPlayer.new()
 		bgm.name = "Bgm%d" % i
 		bgm.bus = "BGM"
+		bgm.finished.connect(_on_bgm_finished.bind(i))
 		add_child(bgm)
 		_bgm_players.append(bgm)
 	for i in range(2):
@@ -232,6 +233,11 @@ func export_state() -> Dictionary:
 
 
 # --- Internals ---------------------------------------------------------------
+
+func _on_bgm_finished(idx: int) -> void:
+	if idx == _bgm_active and not _bgm_loop:
+		_bgm_id = ""
+
 
 func _crossfade(players: Array[AudioStreamPlayer], active: int, stream: AudioStream, loop: bool, loop_offset: float, fade: float, vol: float) -> int:
 	var old_player: AudioStreamPlayer = players[active]

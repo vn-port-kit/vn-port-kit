@@ -181,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
-    except (XP3Error, FileNotFoundError, ValueError) as exc:
+    except (XP3Error, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 

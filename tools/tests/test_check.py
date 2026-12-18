@@ -92,3 +92,38 @@ def test_markup_size_tag_validation():
         assert "invalid size" in str(exc)
     else:
         raise AssertionError("expected invalid size error")
+
+
+def test_check_reports_non_utf8_and_resolves_uid_main_scene(tmp_path):
+    _scaffold_project(tmp_path)
+    (tmp_path / "game" / "legacy.gd").write_bytes(b"\x82\xa0\xff")
+    report = check.check_project(tmp_path)
+    assert not report.ok
+    assert any("not valid UTF-8" in e for e in report.errors)
+
+    (tmp_path / "game" / "legacy.gd").unlink()
+    (tmp_path / "game" / "main.tscn").write_text('[gd_scene format=3 uid="uid://starter_scene"]\n', encoding="utf-8")
+    (tmp_path / "project.godot").write_text('[application]\nrun/main_scene="uid://starter_scene"\n', encoding="utf-8")
+    assert check.check_project(tmp_path).ok
+
+    (tmp_path / "project.godot").write_text('[application]\nrun/main_scene="uid://missing_scene"\n', encoding="utf-8")
+    missing = check.check_project(tmp_path)
+    assert not missing.ok
+    assert any("uid://missing_scene" in e for e in missing.errors)
+
+
+def test_check_reports_both_variable_and_pause_warnings_and_nested_brackets(tmp_path):
+    _scaffold_project(tmp_path)
+    (tmp_path / "game" / "data" / "text" / "ja.json").write_text(
+        json.dumps({"a": "[a [b][name][/b]][w=200]"}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    (tmp_path / "game" / "data" / "text" / "ko.json").write_text(
+        json.dumps({"a": "[a [b]안녕[/b]]"}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    report = check.check_project(tmp_path, default_locale="ja")
+    assert report.ok
+    assert any("placeholder counts differ" in w for w in report.warnings)
+    assert any("pause tags differ" in w for w in report.warnings)
+    assert markup.inspect("[a [b]c[/b]]").variables == {}

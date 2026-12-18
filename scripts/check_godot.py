@@ -16,7 +16,8 @@ MARKERS = {
 def check(stage, command):
     timeout = 1200 if stage in ("import", "export") else 240
     if stage == "smoke":
-        timeout = int(os.environ.get("PORT_SMOKE_TIMEOUT", os.environ.get("VN_SMOKE_TIMEOUT", "1200")))
+        raw_timeout = os.environ.get("PORT_SMOKE_TIMEOUT") or os.environ.get("VN_SMOKE_TIMEOUT") or "1200"
+        timeout = int(raw_timeout)
         if timeout <= 0:
             raise ValueError("PORT_SMOKE_TIMEOUT must be positive")
     try:
@@ -42,4 +43,7 @@ def check(stage, command):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) < 3 or sys.argv[1] not in MARKERS:
+        print(f"usage: {sys.argv[0]} <{'|'.join(MARKERS)}> <command...>", file=sys.stderr)
+        sys.exit(2)
     sys.exit(check(sys.argv[1], sys.argv[2:]))

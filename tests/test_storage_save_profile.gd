@@ -23,6 +23,14 @@ func test_storage_atomic_roundtrip() -> void:
 	assert_true(VNStorage.remove_file(path))
 	assert_null(VNStorage.read_json(path))
 
+	# remove_dir must remove directories that contain hidden files such as .gdignore.
+	var hidden_dir: String = _dir.path_join("with_hidden")
+	VNStorage.ensure_dir(hidden_dir.path_join("sub"))
+	assert_true(VNStorage.write_text(hidden_dir.path_join(".gdignore"), ""))
+	assert_true(VNStorage.write_text(hidden_dir.path_join("sub/.hidden"), "x"))
+	VNStorage.remove_dir(hidden_dir)
+	assert_false(DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(hidden_dir)))
+
 
 func test_save_store_slots_named_thumbnails_and_corruption() -> void:
 	var store := VNSaveStore.new()
@@ -108,3 +116,34 @@ func test_profile_freeform_settings_reads_unlocks_and_flags() -> void:
 	p2.reset_all()
 	assert_eq(p2.read_count(), 0)
 	assert_false(p2.has_flag("cleared_route_a"))
+
+
+func test_save_store_named_isolation_corrupt_types_and_strict_unversioned() -> void:
+	var store := VNSaveStore.new()
+	store.setup(_dir, 10, "2.0.0", true)
+
+	# Named slot "slot_3" must never overwrite or leak into numbered slot 3.
+	assert_true(store.save_named("slot_3", {"origin": "named"}))
+	assert_true(bool(store.named_info("slot_3")["valid"]))
+	assert_eq(str(store.slot_info(3)["status"]), "empty")
+	assert_true(store.load_slot(3).is_empty())
+	assert_null(store.load_named_thumbnail("!!!"))
+
+	# Corrupt field types must isolate as "corrupt" without raising SCRIPT ERROR.
+	VNStorage.write_text(store.save_path(1), '{"state":{},"meta":{},"saved_at":{}}')
+	assert_eq(str(store.slot_info(1)["status"]), "corrupt")
+	VNStorage.write_text(store.save_path(2), '{"state":{},"meta":{},"schema":{}}')
+	assert_eq(str(store.slot_info(2)["status"]), "corrupt")
+	assert_true(store.load_slot(2).is_empty())
+
+	# Unversioned save must be rejected under strict_version=true.
+	VNStorage.write_text(store.save_path(4), '{"state":{"k":1},"meta":{}}')
+	assert_eq(str(store.slot_info(4)["status"]), "incompatible")
+	assert_true(store.load_slot(4).is_empty())
+
+	# Corrupt profile fields (null read/unlocks/flags) must not crash setup().
+	VNStorage.write_text(_dir.path_join("profile.json"), '{"settings":{"vol":0.5},"read":null,"unlocks":null,"flags":null}')
+	var prof := VNProfile.new()
+	prof.setup(_dir, {"vol": 1.0})
+	assert_almost_eq(float(prof.get_setting("vol")), 0.5, 0.001)
+	assert_eq(prof.read_count(), 0)

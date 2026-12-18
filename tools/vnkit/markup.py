@@ -20,7 +20,7 @@ def inspect(text: str) -> MarkupInfo:
     stack: list[str] = []
     variables: Counter[str] = Counter()
     pauses: Counter[str] = Counter()
-    for match in re.finditer(r"\\[\[\]]|\[([^\]]*)\]", text):
+    for match in re.finditer(r"\\[\[\]]|\[([^\[\]]*)\]", text):
         token = match[1]
         if not token:
             continue

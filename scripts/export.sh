@@ -5,6 +5,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 targets="${PORT_TARGETS:-macos windows}"
+EXPECTED_GODOT="${VN_GODOT_VERSION:-4.7.2}"
+GODOT_VERSION="$(godot --version 2>/dev/null || true)"
+case "$GODOT_VERSION" in
+  "$EXPECTED_GODOT"|"$EXPECTED_GODOT".*) ;;
+  *) echo "error: expected Godot ${EXPECTED_GODOT}, found: ${GODOT_VERSION:-not found}" >&2; exit 1 ;;
+esac
+
 mkdir -p build
 stage="$(mktemp -d "build/.export.XXXXXXXX")"
 check_dir=""
@@ -61,6 +68,9 @@ for target in $targets; do
   python3 scripts/check_godot.py export godot --headless --path . --export-release "$preset" "$out"
   test -s "$out"
   if [[ "$target" == macos && "$(uname -s)" == Darwin ]]; then
+    if [[ -n "$check_dir" ]]; then
+      rm -rf "$check_dir"
+    fi
     check_dir="$(mktemp -d)"
     unzip -q "$out" -d "$check_dir"
     checker="$PWD/scripts/check_godot.py"
@@ -70,7 +80,21 @@ done
 
 for entry in "${final_paths[@]}"; do
   IFS='|' read -r target file final_path <<< "$entry"
-  mkdir -p "$(dirname "$final_path")"
-  mv "$stage/$target/$file" "$final_path"
-  echo "Exported $final_path"
+  final_dir="$(dirname "$final_path")"
+  mkdir -p "$final_dir"
+  if [[ "$target" == windows ]]; then
+    stem="${final_path%.*}"
+    for sidecar in "${stem}.pck" "${stem}.console.exe"; do
+      if [[ -e "$sidecar" && ! -e "$stage/$target/$(basename "$sidecar")" ]]; then
+        rm -f "$sidecar"
+      fi
+    done
+  fi
+  shopt -s nullglob
+  for artifact in "$stage/$target"/*; do
+    dest="$final_dir/$(basename "$artifact")"
+    mv "$artifact" "$dest"
+    echo "Exported $dest"
+  done
+  shopt -u nullglob
 done

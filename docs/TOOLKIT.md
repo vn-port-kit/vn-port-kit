@@ -13,17 +13,17 @@ from any scene under `game/`.
 ### Text, Ruby & Localization
 
 - **`VNLocalization`** (`addons/vnkit/vn_loc.gd`)
-  - `setup(text_dir, locales = [], default_locale = "")`: loads `<text_dir>/<locale>.json` flat `{id: string}` maps. Empty `locales` auto-discovers `*.json`.
+  - `setup(text_dir, locales = PackedStringArray(), default_locale = "")`: loads `<text_dir>/<locale>.json` flat `{id: string}` maps. Empty `locales` auto-discovers `*.json`.
   - `set_locale(loc) -> bool`, `get_locale()`, `available_locales()`, `default_locale()`, signal `locale_changed(locale)`.
   - `text(id, loc = "") -> String`, `has(id, loc = "") -> bool`, `var_defaults() -> Dictionary` (`__var.<key>` entries), `missing_ids() -> PackedStringArray`.
 - **`VNText`** (`addons/vnkit/vn_text.gd`)
-  - Neutral markup: `[br]`, `[w=300]` / `[w]`, `[wc]`, `[ruby=reading]base[/ruby]`, `[b]`, `[i]`, `[color=#rrggbb]`, `[size=32]`, `[name]`, `[var=key]`, `\[`/`\]`, `[lb]`/`[rb]`.
+  - Neutral markup: `[br]`, `[w=300]` / `[w]`, `[wc]`, `[ruby=reading]base[/ruby]`, `[b]`, `[i]`, `[color=#rrggbb]`, `[size=32]`, `[name]`, `[var=key]`, `\[`/`\]`, `[lb]`/`[rb]`/`[bs]`.
   - `VNText.resolve(markup, vars)`: interpolates variables safely (escapes brackets, strips `.0` on whole JSON floats).
   - `VNText.plain_text(resolved)`, `VNText.to_bbcode(resolved)`, `VNText.typing_plan(resolved) -> {bbcode, total, pauses}`, `VNText.referenced_vars(markup)`.
 - **`VNTextLabel` + `VNRubyEffect`** (`addons/vnkit/vn_text_label.gd`, `vn_ruby_effect.gd`)
   - `RichTextLabel` subclass rendering `[vrruby reading=...]base[/vrruby]` above base glyphs with per-instance isolation (`owner_id`), wrapped-span deduplication, actual `TextServer` glyph advance centering, font ascent positioning, and typewriter reveal via `set_visible_chars(n)`.
   - Exports: `ruby_scale` (default `0.5`), `ruby_color` (alpha `0` = inherit `default_color`), `ruby_gap` (`2.0`).
-  - Give the parent container top margin `label.ruby_pad()` and keep `clip_contents = false`; call `label.refresh_spacing()` after changing `normal_font_size`.
+  - Give the parent container top margin `label.ruby_pad()` and keep `clip_contents = false`; call `label.refresh_spacing()` after changing `normal_font_size` or `ruby_gap`. Ruby height and glyph advance follow `normal_font_size` (avoid nesting `[ruby]` inside `[size=N]` overrides).
 - **`VNFonts`** (`addons/vnkit/vn_fonts.gd`)
   - `VNFonts.sans(locale, weight = 400)`, `VNFonts.serif(locale, weight = 500)`, `VNFonts.mono(weight = 400)`.
   - Normalizes BCP-47 locales (`ja`, `ko`, `zh`, `zh-Hant`/`zh_TW`/`zh_HK`, `en`). Bundle licensed fonts under `game/assets/fonts/` for pixel-identical typography.
@@ -35,7 +35,7 @@ from any scene under `game/`.
 - **`VNSaveStore`** (`addons/vnkit/vn_save.gd`)
   - `setup(user_dir, max_slots = 100, version = "", strict_version = false)`.
   - Numbered slots `0..max_slots`: `save_slot`, `load_slot`, `delete_slot`, `slot_info`, `list_slots(start, end)`, `latest_slot()`, `has_any()`, `load_thumbnail` / `load_thumbnail_texture`.
-  - Named slots (quick saves, clear data, checkpoints): `save_named(name, state, meta, thumb)`, `load_named(name)`, `delete_named(name)`, `named_info(name)`.
+  - Named slots (quick saves, clear data, checkpoints, stored under `named_<key>.json` so they never collide with numbered slots): `save_named(name, state, meta, thumb)`, `load_named(name)`, `delete_named(name)`, `named_info(name)`.
   - Stores arbitrary title-owned `state` and `meta` dictionaries with corrupt-slot isolation.
 - **`VNProfile`** (`addons/vnkit/vn_profile.gd`)
   - Persistent `<user_dir>/profile.json` separated from save slots.

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 from pathlib import Path
 
 from .jsonio import loads
@@ -16,7 +17,7 @@ from .jsonio import loads
 RESERVED_COLUMNS: tuple[str, ...] = ("id", "note", "context", "speaker")
 #: Locale columns that are written back on import. Any column that looks like a
 #: locale code (lowercase letters, optional region) and is not reserved is used.
-_LOCALE_COLUMN_RE = __import__("re").compile(r"^[a-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*$")
+_LOCALE_COLUMN_RE = re.compile(r"^[a-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*$")
 
 
 def text_dir(data_dir: Path) -> Path:
@@ -68,14 +69,15 @@ def export_csv(data_dir: Path, out_csv: Path, locales: list[str] | None = None) 
         if "ja" in locales:
             locales.remove("ja")
             locales.insert(0, "ja")
-    ids: list[str] = []
+    if not locales:
+        raise ValueError("locales must not be empty")
+    seen: dict[str, None] = {}
     for loc in locales:
         for key in tables.get(loc, {}):
-            if key not in ids:
-                ids.append(key)
+            seen[key] = None
     # Keep the source order of the default table, then extras alphabetically.
     primary = tables.get(locales[0], {})
-    ordered = [k for k in primary if k in ids] + sorted(k for k in ids if k not in primary)
+    ordered = [k for k in primary if k in seen] + sorted(k for k in seen if k not in primary)
 
     out_csv = Path(out_csv)
     out_csv.parent.mkdir(parents=True, exist_ok=True)
@@ -120,8 +122,11 @@ def import_csv(csv_path: Path, data_dir: Path) -> dict[str, int]:
             if i > 0 and name not in RESERVED_COLUMNS and _LOCALE_COLUMN_RE.match(name)
         ]
         tables: dict[str, dict[str, str]] = {}
+        existed: dict[str, bool] = {}
         for _, loc in locale_columns:
-            tables[loc] = load_table(text_dir(data_dir) / f"{loc}.json")
+            path = text_dir(data_dir) / f"{loc}.json"
+            existed[loc] = path.exists()
+            tables[loc] = load_table(path)
         updated: dict[str, int] = {loc: 0 for _, loc in locale_columns}
         for line_no, row in enumerate(reader, start=2):
             if not row or row[0].strip() == "":
@@ -137,5 +142,6 @@ def import_csv(csv_path: Path, data_dir: Path) -> dict[str, int]:
                     tables[loc][key] = value
                     updated[loc] += 1
     for _, loc in locale_columns:
-        write_table(text_dir(data_dir) / f"{loc}.json", tables[loc])
+        if existed[loc] or tables[loc]:
+            write_table(text_dir(data_dir) / f"{loc}.json", tables[loc])
     return updated

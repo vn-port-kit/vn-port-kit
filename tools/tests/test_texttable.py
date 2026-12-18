@@ -128,3 +128,18 @@ def test_export_import_roundtrip(tmp_path):
     after = {p.name: p.read_text(encoding="utf-8") for p in (data / "text").glob("*.json")}
     assert before == after
     json.loads(after["ja.json"])
+
+
+def test_import_csv_does_not_create_empty_new_locale_table(tmp_path):
+    data = tmp_path / "data"
+    texttable.write_table(data / "text" / "ja.json", {"t_0001": "こんにちは"})
+    sheet = tmp_path / "sheet.csv"
+    sheet.write_text("id,ja,fr\nt_0001,こんにちは,\n", encoding="utf-8")
+    assert texttable.import_csv(sheet, data) == {"ja": 0, "fr": 0}
+    assert not (data / "text" / "fr.json").exists()
+
+
+def test_export_csv_rejects_empty_locales_list(tmp_path):
+    data = _make_data(tmp_path)
+    with pytest.raises(ValueError, match="locales"):
+        texttable.export_csv(data, tmp_path / "out.csv", locales=[])

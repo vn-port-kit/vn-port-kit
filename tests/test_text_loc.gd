@@ -67,3 +67,44 @@ func test_localization_switching_fallback_and_vars() -> void:
 	assert_eq(loc.text("missing_id"), "[missing_id]")
 	assert_eq(loc.missing_ids(), PackedStringArray(["missing_id"]))
 	assert_false(loc.set_locale("fr"))
+
+
+func test_text_backslash_escaping_nested_brackets_and_ruby_attrs() -> void:
+	# Backslashes in variable values never escape subsequent markup tags.
+	var res_tail: String = VNText.resolve("[var=x][b]hi[/b]", {"x": "foo\\"})
+	assert_eq(VNText.plain_text(res_tail), "foo\\hi")
+	assert_eq(VNText.to_bbcode(res_tail), "foo\\[b]hi[/b]")
+
+	var res_combo: String = VNText.resolve("[var=a] [var=b]", {"a": "x\\[", "b": "y\\\\["})
+	assert_eq(VNText.plain_text(res_combo), "x\\[ y\\\\[")
+	assert_eq(VNText.to_bbcode(res_combo), "x\\[lb] y\\\\[lb]")
+
+	# Nested brackets containing valid tags remain intact and never inject BBCode.
+	assert_eq(VNText.plain_text("[a [b]c[/b]]"), "[a c]")
+	assert_eq(VNText.to_bbcode("[a [b]c[/b]]"), "[lb]a [b]c[/b]]")
+	assert_eq(VNText.to_bbcode("[foo[bar]]"), "[lb]foo[lb]bar]]")
+	assert_eq(VNText.referenced_vars("[unclosed [name]"), PackedStringArray(["name"]))
+
+	# Ruby reading containing `=` sanitizes cleanly so Godot does not leak `[vrruby ...]`.
+	var ruby_bb: String = VNText.to_bbcode("[ruby=A=B]記号[/ruby]")
+	assert_eq(ruby_bb, "[vrruby reading=A＝B]記号[/vrruby]")
+	var rtl := VNTextLabel.new()
+	rtl.set_bbcode(ruby_bb)
+	assert_eq(rtl.get_parsed_text(), "記号")
+	rtl.free()
+
+	# Malformed/empty tags stay literal instead of emitting broken BBCode.
+	assert_eq(VNText.plain_text("[ruby=]x[/ruby][w=abc]"), "[ruby=]x[w=abc]")
+
+
+func test_assert_eq_handles_mismatched_variant_types() -> void:
+	var runner := PortSmokeRunner.new()
+	assert_true(runner.assert_eq(1, 1.0, "numeric eq"))
+	assert_true(runner.assert_eq(&"abc", "abc", "stringname eq"))
+	assert_false(runner.assert_eq(1, "1", "int vs string"))
+	assert_false(runner.assert_eq({}, [], "dict vs array"))
+	assert_false(runner.assert_eq(null, 1, "null vs int"))
+	assert_eq(runner.failures.size(), 3)
+	assert_false(_values_equal(1, "1"))
+	assert_false(_values_equal({}, []))
+	assert_true(_values_equal(&"abc", "abc"))

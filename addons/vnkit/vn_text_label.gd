@@ -54,12 +54,13 @@ func set_visible_chars(count: int) -> void:
 ## Top padding in pixels needed so ruby on the first line is not clipped.
 func ruby_pad() -> int:
 	var base_size: int = get_theme_font_size("normal_font_size")
-	return int(ceil(float(base_size) * ruby_scale)) + 6
+	return int(ceil(float(base_size) * ruby_scale + maxf(0.0, ruby_gap))) + 4
 
 
 ## Reserves vertical line separation so ruby on wrapped lines never overlaps the line above.
 func refresh_spacing() -> void:
-	add_theme_constant_override("line_separation", int(ceil(float(get_theme_font_size("normal_font_size")) * ruby_scale)) + 4)
+	var base_size: int = get_theme_font_size("normal_font_size")
+	add_theme_constant_override("line_separation", int(ceil(float(base_size) * ruby_scale + maxf(0.0, ruby_gap))) + 4)
 	queue_redraw()
 
 
@@ -159,9 +160,11 @@ func _draw() -> void:
 		return
 
 	var base_font: Font = get_theme_font("normal_font")
+	if base_font == null:
+		return
 	var base_size: int = get_theme_font_size("normal_font_size")
 	var ruby_size: int = maxi(8, int(round(float(base_size) * ruby_scale)))
-	var ascent: float = base_font.get_ascent(base_size) if base_font != null else 0.0
+	var ascent: float = base_font.get_ascent(base_size)
 	if ascent <= 0.0:
 		ascent = float(base_size) * 0.9
 	var color: Color = _resolved_ruby_color()

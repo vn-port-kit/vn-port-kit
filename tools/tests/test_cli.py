@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -108,5 +109,6 @@ def test_godot_wrapper_checks_success_marker_and_script_errors():
         result = subprocess.run(
             [sys.executable, str(wrapper), "smoke", sys.executable, "-c", f"print({output!r})"],
             capture_output=True, timeout=10,
+            env={**os.environ, "PORT_SMOKE_TIMEOUT": ""},
         )
         assert result.returncode == expected

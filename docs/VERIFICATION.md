@@ -20,12 +20,12 @@ Evidence for the slimmed toolkit architecture (opt-in `addons/vnkit/` primitives
 
 - **Godot import**: passed (0 errors)
 - **Headless smoke (`godot --headless --path . -- --smoke`)**: `PortKit smoke: OK (1 cases)`
-- **GDScript toolkit tests (`tests/run_tests.gd`)**: **12 tests, 12 passed, 0 failed**
-  - `tests/test_storage_save_profile.gd`: atomic `VNStorage`, numbered + named `VNSaveStore` slots, pagination, PNG thumbnails, corrupt isolation, strict/non-strict version checks, `VNProfile` freeform settings, batched read DB, generic unlocks, global `sf.*` flags
-  - `tests/test_text_loc.gd`: `VNText` variable escaping, whole-number float formatting, `[size=N]`, `[ruby]`, `[w=N]`, `[wc]`, typing plans; `VNLocalization` switching, non-Japanese fallback, `__var.*`, `missing_ids()`
-  - `tests/test_ruby_label.gd`: `VNRubyEffect` multi-instance isolation, adjacent same-reading spans, wrapped span deduplication, `ruby_pad()`, `default_color` inheritance vs explicit `ruby_color`
+- **GDScript toolkit tests (`tests/run_tests.gd`)**: **15 tests, 15 passed, 0 failed**
+  - `tests/test_storage_save_profile.gd`: atomic `VNStorage` (including hidden-file directory cleanup), numbered + named `VNSaveStore` slot isolation (`named_<key>.json`), pagination, atomic PNG thumbnails, corrupt field-type isolation, strict/non-strict version checks (including unversioned save rejection), `VNProfile` freeform settings, corrupt field recovery, batched read DB, generic unlocks, global `sf.*` flags
+  - `tests/test_text_loc.gd`: `VNText` variable escaping (brackets & backslashes via `[bs]`), nested brackets, whole-number float formatting, `[size=N]`, `[ruby]` attribute sanitization, `[w=N]`, `[wc]`, typing plans; `PortSmokeRunner`/`VNTestCase` mismatched Variant type `assert_eq`; `VNLocalization` switching, non-Japanese fallback, `__var.*`, `missing_ids()`
+  - `tests/test_ruby_label.gd`: `VNRubyEffect` multi-instance isolation, adjacent same-reading spans, wrapped span deduplication, `ruby_pad()`/`refresh_spacing()` with `ruby_gap`, `default_color` inheritance vs explicit `ruby_color`
   - `tests/test_audio_rng_fonts.gd`: `VNAudio` buses (`BGM`, `BGS`, `SE`, `Voice`), volume dB/mute, WAV `loop_offset`, BGS & state export, multi-channel voices; `VNRNG` determinism; `VNFonts` BCP-47 locale chains (`ja`, `ko`, `zh`, `zh-Hant`, `en`)
-- **Python helper tests (`uv run --project tools pytest -q`)**: **34 passed**
+- **Python helper tests (`uv run --project tools pytest -q`)**: **39 passed**
   - `tools/tests/test_check.py`, `test_cli.py`, `test_imagediff.py`, `test_texttable.py`, `test_xp3.py`
 - **Project check (`uv run --project tools vnkit check --root .`)**: `check ok: 0 warning(s)`
 

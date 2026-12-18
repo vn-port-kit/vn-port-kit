@@ -119,24 +119,15 @@ jobs:
             cp -R "$HOME/godot_templates/templates/." "$TEMPLATE_DIR/"
           fi
 
-      - name: Import project
-        run: python3 scripts/check_godot.py import godot --headless --path . --import
+      - name: Export and smoke-test via scripts/export.sh
+        run: ./scripts/export.sh
 
-      - name: Export macOS (universal)
-        run: |
-          mkdir -p build/macos build/windows
-          python3 scripts/check_godot.py export godot --headless --path . --export-release "macOS" build/macos/VNPortKit.zip
-
-      - name: Export Windows (x64)
-        run: python3 scripts/check_godot.py export godot --headless --path . --export-release "Windows Desktop" build/windows/VNPortKit.exe
-
-      - name: Smoke-test the exported macOS app
+      - name: Verify macOS universal binary
         run: |
           rm -rf build/macos/app
           unzip -q build/macos/VNPortKit.zip -d build/macos/app
           APP="$(find build/macos/app -maxdepth 1 -name '*.app' | head -1)"
           lipo -info "$APP/Contents/MacOS/"*
-          python3 scripts/check_godot.py smoke "$APP/Contents/MacOS/"* --headless -- --smoke
 
       - name: Upload macOS build
         uses: actions/upload-artifact@v7
@@ -148,7 +139,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: vn-port-kit-windows
-          path: build/windows/VNPortKit.exe
+          path: build/windows/
 
   packaged-windows:
     name: Run exported EXE on Windows

@@ -13,8 +13,12 @@ USE_EXPORTED=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --out) OUT="$2"; shift 2 ;;
-    --case) CASE_NAME="$2"; shift 2 ;;
+    --out)
+      [[ $# -ge 2 ]] || { echo "error: --out requires a path" >&2; exit 2; }
+      OUT="$2"; shift 2 ;;
+    --case)
+      [[ $# -ge 2 ]] || { echo "error: --case requires a name" >&2; exit 2; }
+      CASE_NAME="$2"; shift 2 ;;
     --exported) USE_EXPORTED=1; shift ;;
     *) echo "error: unknown option: $1" >&2; exit 2 ;;
   esac
@@ -74,7 +78,8 @@ if [[ "$USE_EXPORTED" == 1 ]]; then
   TMP_DIR="$(mktemp -d)"
   trap 'rm -rf "$TMP_DIR"' EXIT
   unzip -q "$MAC_ZIP" -d "$TMP_DIR"
-  python3 scripts/check_godot.py smoke "$TMP_DIR/"*.app/Contents/MacOS/* --windowed -- "${ARGS[@]}"
+  CHECKER="$PWD/scripts/check_godot.py"
+  (cd "$TMP_DIR" && python3 "$CHECKER" smoke "$TMP_DIR/"*.app/Contents/MacOS/* --rendering-driver opengl3 --windowed -- "${ARGS[@]}")
 else
   python3 scripts/check_godot.py import godot --headless --path . --import
   python3 scripts/check_godot.py smoke godot --rendering-driver opengl3 --windowed --path . -- "${ARGS[@]}"

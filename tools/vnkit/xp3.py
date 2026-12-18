@@ -122,7 +122,11 @@ def _parse_index(index: bytes) -> list[XP3Entry]:
             if section_size < 0 or p + section_size > end:
                 raise XP3Error("truncated index section")
             if section == _INFO:
+                if section_size < 22:
+                    raise XP3Error("truncated info section in XP3 index")
                 enc, usize, psize, name_len = struct.unpack_from("<IqqH", index, p)
+                if 22 + name_len * 2 > section_size:
+                    raise XP3Error("truncated entry name in XP3 index")
                 is_encrypted = enc != 0
                 file_size, packed_size = usize, psize
                 name_bytes = index[p + 22:p + 22 + name_len * 2]
@@ -176,8 +180,10 @@ def _read_entry(stream: BinaryIO, total_size: int, entry: XP3Entry) -> bytes:
 
 
 def _safe_relative_parts(name: str) -> list[str]:
+    if "\x00" in name or name.startswith(("/", "\\")) or Path(name).is_absolute():
+        raise XP3Error(f"unsafe path in archive: {name}")
     parts = [part for part in name.replace("\\", "/").split("/") if part not in ("", ".")]
-    if not parts or any(part == ".." for part in parts) or Path(name).is_absolute():
+    if not parts or any(part == ".." for part in parts) or ":" in parts[0]:
         raise XP3Error(f"unsafe path in archive: {name}")
     return parts
 

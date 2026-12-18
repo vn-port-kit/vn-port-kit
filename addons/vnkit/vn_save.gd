@@ -16,7 +16,7 @@ var max_slots: int = 100
 var version: String = ""
 var strict_version: bool = false
 
-var _save_dir: String = ""
+var _save_dir: String = "user://saves"
 
 
 ## Configures save storage location, maximum numbered slot count and optional version check.
@@ -52,11 +52,13 @@ func thumb_path(slot: int) -> String:
 
 
 func named_save_path(name: String) -> String:
-	return _save_dir.path_join("%s.json" % _safe_key(name))
+	var key: String = _safe_key(name)
+	return _save_dir.path_join("named_%s.json" % key) if key != "" else ""
 
 
 func named_thumb_path(name: String) -> String:
-	return _save_dir.path_join("%s.png" % _safe_key(name))
+	var key: String = _safe_key(name)
+	return _save_dir.path_join("named_%s.png" % key) if key != "" else ""
 
 
 ## Saves a numbered slot (`0..max_slots`).
@@ -162,7 +164,8 @@ func load_thumbnail_texture(slot: int) -> ImageTexture:
 
 
 func load_named_thumbnail(name: String) -> Image:
-	return _load_image(named_thumb_path(name))
+	var path: String = named_thumb_path(name)
+	return _load_image(path) if path != "" else null
 
 
 func load_named_thumbnail_texture(name: String) -> ImageTexture:
@@ -179,8 +182,15 @@ func _write_record(path: String, thumb: String, slot_key: Variant, state: Dictio
 		clean_meta["version"] = version
 	clean_meta["has_thumbnail"] = thumbnail != null
 	if thumbnail != null:
-		var err: int = thumbnail.save_png(thumb)
+		var tmp_thumb: String = thumb + ".tmp"
+		var err: int = thumbnail.save_png(tmp_thumb)
+		if err == OK:
+			err = DirAccess.rename_absolute(
+				ProjectSettings.globalize_path(tmp_thumb),
+				ProjectSettings.globalize_path(thumb)
+			)
 		if err != OK:
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_thumb))
 			clean_meta["has_thumbnail"] = false
 			VNLog.warn("VNSaveStore: cannot write thumbnail %s (error %d)" % [thumb, err])
 	elif FileAccess.file_exists(thumb):
@@ -206,6 +216,8 @@ func _read_valid_record(path: String) -> Dictionary:
 	var meta: Variant = record.get("meta", {})
 	if not (meta is Dictionary):
 		return {}
+	if record.has("schema") and not _is_number(record["schema"]):
+		return {}
 	if _is_version_mismatch(meta as Dictionary):
 		return {}
 	return _migrate(record)
@@ -219,6 +231,12 @@ func _inspect_record(path: String, slot_key: Variant) -> Dictionary:
 		return _status_info(slot_key, "corrupt", "", 0.0, "", {})
 	var d: Dictionary = raw as Dictionary
 	if not d.has("state") or not (d["state"] is Dictionary) or not (d.get("meta", {}) is Dictionary):
+		return _status_info(slot_key, "corrupt", "", 0.0, "", {})
+	if d.has("saved_at") and not _is_number(d["saved_at"]):
+		return _status_info(slot_key, "corrupt", "", 0.0, "", {})
+	if d.has("schema") and not _is_number(d["schema"]):
+		return _status_info(slot_key, "corrupt", "", 0.0, "", {})
+	if d.has("saved_at_text") and not (d["saved_at_text"] is String):
 		return _status_info(slot_key, "corrupt", "", 0.0, "", {})
 	var meta: Dictionary = d.get("meta", {}) as Dictionary
 	var saved_version: String = str(meta.get("version", ""))
@@ -243,7 +261,12 @@ func _inspect_record(path: String, slot_key: Variant) -> Dictionary:
 
 
 func _is_version_mismatch(meta: Dictionary) -> bool:
-	return strict_version and version != "" and str(meta.get("version", version)) != version
+	return strict_version and version != "" and str(meta.get("version", "")) != version
+
+
+static func _is_number(value: Variant) -> bool:
+	var t: int = typeof(value)
+	return t == TYPE_INT or t == TYPE_FLOAT
 
 
 func _migrate(record: Dictionary) -> Dictionary:

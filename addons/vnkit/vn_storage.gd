@@ -73,6 +73,8 @@ static func remove_dir(dir_path: String) -> void:
 	var dir := DirAccess.open(abs_path)
 	if dir == null:
 		return
+	dir.include_hidden = true
+	dir.include_navigational = false
 	for f in dir.get_files():
 		DirAccess.remove_absolute(abs_path.path_join(f))
 	for d in dir.get_directories():

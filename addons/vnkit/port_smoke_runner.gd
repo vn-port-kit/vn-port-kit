@@ -60,11 +60,29 @@ func assert_false(condition: bool, message: String = "expected false") -> bool:
 
 
 func assert_eq(actual: Variant, expected: Variant, message: String = "") -> bool:
-	if actual != expected:
-		var detail: String = "expected %s, got %s" % [str(expected), str(actual)]
+	if not _values_equal(actual, expected):
+		var detail: String = "expected %s, got %s" % [_show(expected), _show(actual)]
 		fail(detail if message == "" else "%s (%s)" % [message, detail])
 		return false
 	return true
+
+
+static func _show(value: Variant) -> String:
+	if value is String:
+		return '"%s"' % str(value)
+	return str(value)
+
+
+static func _values_equal(a: Variant, b: Variant) -> bool:
+	var ta: int = typeof(a)
+	var tb: int = typeof(b)
+	if ta == tb:
+		return a == b
+	if (ta == TYPE_INT or ta == TYPE_FLOAT) and (tb == TYPE_INT or tb == TYPE_FLOAT):
+		return float(a) == float(b)
+	if (ta == TYPE_STRING or ta == TYPE_STRING_NAME) and (tb == TYPE_STRING or tb == TYPE_STRING_NAME):
+		return String(a) == String(b)
+	return false
 
 
 ## Captures the live GPU viewport to `<capture_dir>/<name>.png` when launched
@@ -89,8 +107,8 @@ func capture(name: String, settle_sec: float = 0.12) -> String:
 	if img == null or img.is_empty():
 		fail("capture(%s): empty viewport image" % name)
 		return ""
-	DirAccess.make_dir_recursive_absolute(capture_dir)
-	var file_path: String = capture_dir.path_join(safe_name(name) + ".png")
+	VNStorage.ensure_dir(capture_dir)
+	var file_path: String = ProjectSettings.globalize_path(capture_dir).path_join(safe_name(name) + ".png")
 	var err: int = img.save_png(file_path)
 	if err != OK:
 		fail("capture(%s): failed to write %s (error %d)" % [name, file_path, err])
