@@ -49,6 +49,31 @@ a simpler implementation or a redesign would be more convenient.
   original cannot run, use available captures and source data, mark unverified
   details explicitly and continue all independently verifiable work.
 
+## Translate text embedded in UI images
+
+For every translated port (A–D), inventory text baked into buttons, menus,
+settings, save/load screens, help images and title artwork. Include every
+button state and sprite-sheet frame. Translate these labels into each
+confirmed language using the same terminology as the rest of the game.
+
+1. **Review each input locally before using an image generation or editing
+   tool.** The agent must visually inspect the exact image or crop it plans to
+   submit, including surrounding artwork and characters. Never assume the
+   game's age rating or batch approval covers every asset. Keep sensitive,
+   uncertain or unreviewed material out of generative tools. For mixed artwork,
+   isolate the UI locally and review the crop before submitting it. If a safe
+   crop is impossible, use local font rendering or non-generative compositing.
+2. **Use image generation or editing tools for reviewed UI where they improve
+   fidelity.** For example, restore the background beneath the original text
+   and typeset the translated label with a matching font. Preserve the original
+   dimensions, transparency, styling, frame alignment and hit areas.
+3. **Keep the original artwork available in the source language.** Switch the
+   localized images with the active language. Save reviewed edits as versioned
+   build inputs so rebuilding never requires another generation session.
+4. **Inspect the exported UI in each language.** Check spelling, legibility,
+   clipping and alignment across normal, hover, pressed and disabled states.
+   Record reviewed assets, methods and any remaining gaps in `game/PORT_NOTES.md`.
+
 ## Choose the execution model
 
 Read [docs/AGENT_WORKFLOW.md](docs/AGENT_WORKFLOW.md) first. Read the existing
@@ -184,7 +209,9 @@ Before step 1, confirm translation languages as described above.
    Use the default UI as temporary scaffolding when useful. Resolve missing
    text, stale IDs, asset references and plugin registration issues.
 7. **Translate into the confirmed languages.** Skip this step for an
-   original-language-only port. Use `vnkit text export-csv` / `import-csv` (columns: `id`,
+   original-language-only port. Follow the image review and translation
+   rules above for graphical labels. For text tables use
+   `vnkit text export-csv` / `import-csv` (columns: `id`,
    locale codes, `note`). Non-empty cells overwrite; empty cells are ignored.
    `__ui.*` keys localise the default UI; `__var.<name>` localises variable
    defaults. Keep markup (`[ruby=...]...[/ruby]`, `[br]`, `[w=...]`, `[wc]`,
@@ -276,6 +303,8 @@ Release checklist (apply service-specific checks where used):
 - [ ] Matched playthroughs cover controls, transitions, audio, progression,
       failure paths, unlocks and persistence. No unintended differences remain.
 - [ ] No temporary kit UI or placeholder behavior remains in the player experience.
+- [ ] The agent reviewed every image input before generative use and verified
+      translated UI artwork, button states and language switching in the export.
 - [ ] `audit` has 0 errors; resolve all warnings or justify them in `game/PORT_NOTES.md`
 - [ ] `--smoke` passes from an exported macOS build; Windows export checked on a
       non-Japanese locale when possible
