@@ -83,14 +83,34 @@ func test_speaker_names_and_colors() -> void:
 
 func test_default_vars_are_localised() -> void:
 	var loc: VNLocalization = _env.ctx.loc
+	# Arbitrary `__var.<key>` entries (not just `name`) feed text interpolation.
+	_env.write_text("ja", {"__var.player": "主人公", "__var.title": "先輩"})
+	_env.write_text("ko", {"__var.player": "주인공"})
+	_env.write_text("en", {"__var.player": "Protagonist", "__var.title": "Senior"})
+	loc.reload()
+	loc.set_locale("ja")
 	assert_eq(loc.default_var("name"), "はる")
 	loc.set_locale("ko")
 	assert_eq(loc.default_var("name"), "하루")
 	assert_eq(loc.default_var("unknown", "fallback"), "fallback")
 	loc.set_locale("en")
 	assert_eq(_env.ctx.variables().get("name", ""), "Haru")
+	assert_eq(_env.ctx.variables().get("player", ""), "Protagonist")
+	assert_eq(_env.ctx.variables().get("title", ""), "Senior")
+	loc.set_locale("ko")
+	# `title` has no Korean entry: falls back to the default locale (ja).
+	assert_eq(_env.ctx.variables().get("player", ""), "주인공")
+	assert_eq(_env.ctx.variables().get("title", ""), "先輩")
+	assert_eq(loc.var_defaults().get("player", ""), "주인공")
+	loc.set_locale("en")
 	_env.ctx.state.flags["name"] = "Custom"
+	_env.ctx.state.flags["player"] = "FlagPlayer"
 	assert_eq(_env.ctx.variables().get("name", ""), "Custom", "flags override locale defaults")
+	assert_eq(_env.ctx.variables().get("player", ""), "FlagPlayer")
+	_env.config.default_vars = {"title": "ConfigTitle", "other": "ConfigOther"}
+	assert_eq(_env.ctx.variables().get("title", ""), "Senior", "locale defaults beat config defaults")
+	assert_eq(_env.ctx.variables().get("other", ""), "ConfigOther")
+	_env.config.default_vars = {}
 
 
 func test_settings_locale_switch_updates_locale() -> void:

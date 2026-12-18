@@ -54,6 +54,151 @@ SET_OPERATORS: tuple[str, ...] = ("=", "+=", "-=")
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
 
+# --- Condition language validation (mirrors VNCondition in vn_condition.gd) ----
+
+_TWO_CHAR_OPS = ("||", "&&", "==", "!=", ">=", "<=")
+_ONE_CHAR_OPS = ("!", ">", "<", "(", ")")
+_COMPARE_OPS = ("==", "!=", ">=", "<=", ">", "<")
+
+
+def _tokenize_condition(expr: str) -> tuple[list[tuple[str, Any]], str]:
+    """Tokenizes a condition expression. Returns `(tokens, error)`."""
+    tokens: list[tuple[str, Any]] = []
+    i = 0
+    n = len(expr)
+    while i < n:
+        ch = expr[i]
+        if ch in " \t\n\r":
+            i += 1
+            continue
+        two = expr[i:i + 2]
+        if two in _TWO_CHAR_OPS:
+            tokens.append(("op", two))
+            i += 2
+            continue
+        if ch in _ONE_CHAR_OPS:
+            tokens.append(("op", ch))
+            i += 1
+            continue
+        if ch.isdigit() or (ch == "-" and i + 1 < n and expr[i + 1].isdigit()):
+            start = i
+            i += 1
+            seen_dot = False
+            while i < n and (expr[i].isdigit() or (expr[i] == "." and not seen_dot and i + 1 < n and expr[i + 1].isdigit())):
+                if expr[i] == ".":
+                    seen_dot = True
+                i += 1
+            tokens.append(("num", expr[start:i]))
+            continue
+        if ch in "\"'":
+            quote = ch
+            i += 1
+            closed = False
+            while i < n:
+                cur = expr[i]
+                if cur == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if cur == quote:
+                    i += 1
+                    closed = True
+                    break
+                i += 1
+            if not closed:
+                return tokens, "unterminated string literal"
+            tokens.append(("str", ""))
+            continue
+        if ch.isalpha() or ch == "_":
+            start = i
+            i += 1
+            while i < n and (expr[i].isalnum() or expr[i] in "_.:" or ord(expr[i]) >= 0x80):
+                i += 1
+            tokens.append(("ident", expr[start:i]))
+            continue
+        return tokens, f"unexpected character '{ch}'"
+    return tokens, ""
+
+
+class _ConditionValidator:
+    """Recursive-descent validator for the runtime condition grammar."""
+
+    def __init__(self, tokens: list[tuple[str, Any]]) -> None:
+        self.tokens = tokens
+        self.pos = 0
+        self.error = ""
+
+    def _peek(self) -> tuple[str, Any] | None:
+        return self.tokens[self.pos] if self.pos < len(self.tokens) else None
+
+    def _match_op(self, values: tuple[str, ...]) -> str:
+        tok = self._peek()
+        if tok is not None and tok[0] == "op" and tok[1] in values:
+            self.pos += 1
+            return str(tok[1])
+        return ""
+
+    def _match_keyword(self, word: str) -> bool:
+        tok = self._peek()
+        if tok is not None and tok[0] == "ident" and str(tok[1]).lower() == word:
+            self.pos += 1
+            return True
+        return False
+
+    def parse_or(self) -> None:
+        self.parse_and()
+        while not self.error and (self._match_op(("||",)) or self._match_keyword("or")):
+            self.parse_and()
+
+    def parse_and(self) -> None:
+        self.parse_not()
+        while not self.error and (self._match_op(("&&",)) or self._match_keyword("and")):
+            self.parse_not()
+
+    def parse_not(self) -> None:
+        if self._match_op(("!",)) or self._match_keyword("not"):
+            self.parse_not()
+        else:
+            self.parse_compare()
+
+    def parse_compare(self) -> None:
+        self.parse_primary()
+        if self.error:
+            return
+        if self._match_op(_COMPARE_OPS):
+            self.parse_primary()
+
+    def parse_primary(self) -> None:
+        tok = self._peek()
+        if tok is None:
+            self.error = "unexpected end of expression"
+            return
+        kind, value = tok
+        if kind == "op" and value == "(":
+            self.pos += 1
+            self.parse_or()
+            if not self._match_op((")",)) and not self.error:
+                self.error = "missing closing parenthesis"
+        elif kind in ("num", "str"):
+            self.pos += 1
+        elif kind == "ident":
+            self.pos += 1
+        else:
+            self.error = f"unexpected token '{value}'"
+
+
+def validate_condition(expr: str) -> str:
+    """Validates a condition expression. Returns an error message or `""`."""
+    tokens, error = _tokenize_condition(expr)
+    if error:
+        return error
+    if not tokens:
+        return "empty condition"
+    validator = _ConditionValidator(tokens)
+    validator.parse_or()
+    if not validator.error and validator.pos < len(validator.tokens):
+        validator.error = f"unexpected token '{validator.tokens[validator.pos][1]}'"
+    return validator.error
+
 
 def instruction(op: str, **fields: Any) -> dict[str, Any]:
     """Builds an instruction dictionary with `op` set."""
@@ -83,11 +228,17 @@ def load_script(path: Path) -> dict[str, Any]:
 
 
 def validate_document(doc: Any) -> list[str]:
-    """Validates a `.vns` document and returns a list of human-readable errors."""
+    """Validates a `.vns` document and returns a list of human-readable errors.
+
+    Mirrors `VNScript.from_dict` / `VNIr.validate_instruction` in GDScript,
+    including the condition grammar and field constraints, so adapter output is
+    rejected at build time instead of failing at runtime.
+    """
     errors: list[str] = []
     if not isinstance(doc, dict):
         return ["script root must be a JSON object"]
-    if doc.get("ir_version") != IR_VERSION:
+    version = doc.get("ir_version")
+    if isinstance(version, bool) or not isinstance(version, (int, float)) or float(version) != IR_VERSION:
         errors.append(f"unsupported ir_version: {doc.get('ir_version')!r} (expected {IR_VERSION})")
     instructions = doc.get("instructions")
     if not isinstance(instructions, list):
@@ -115,6 +266,10 @@ def validate_document(doc: Any) -> list[str]:
                 labels.add(name)
         if op == "set" and ins.get("operator") not in SET_OPERATORS:
             errors.append(f"instruction {i} (set): invalid operator {ins.get('operator')!r}")
+        if op == "if":
+            cond_error = validate_condition(str(ins.get("cond", "")))
+            if cond_error:
+                errors.append(f"instruction {i} (if): invalid condition: {cond_error}")
         if op == "choice":
             options = ins.get("options")
             if not isinstance(options, list) or not options:
@@ -123,13 +278,26 @@ def validate_document(doc: Any) -> list[str]:
                 for oi, opt in enumerate(options):
                     if not isinstance(opt, dict) or "text" not in opt or "target" not in opt:
                         errors.append(f"instruction {i} (choice): option {oi} needs 'text' and 'target'")
+                        continue
+                    if opt.get("cond") not in (None, ""):
+                        cond_error = validate_condition(str(opt["cond"]))
+                        if cond_error:
+                            errors.append(f"instruction {i} (choice): option {oi} invalid condition: {cond_error}")
+                    if "set" in opt and isinstance(opt["set"], dict) and "operator" in opt["set"]:
+                        if opt["set"]["operator"] not in SET_OPERATORS:
+                            errors.append(f"instruction {i} (choice): option {oi} invalid set operator")
         if op == "wait":
             sec = ins.get("sec")
             if not isinstance(sec, (int, float)) or isinstance(sec, bool) or sec < 0:
                 errors.append(f"instruction {i} (wait): 'sec' must be a non-negative number")
+        if op == "bgm":
+            if "fade" in ins:
+                fade = ins["fade"]
+                if not isinstance(fade, (int, float)) or isinstance(fade, bool) or fade < 0:
+                    errors.append(f"instruction {i} (bgm): 'fade' must not be negative")
         if op == "char_show":
             pos = ins.get("pos")
-            if not isinstance(pos, (str, int, float)):
+            if not isinstance(pos, (str, int, float)) or isinstance(pos, bool):
                 errors.append(f"instruction {i} (char_show): 'pos' must be a name or a number")
 
     # Target checks (labels are collected in the first pass above, so do a second pass).

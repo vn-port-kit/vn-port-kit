@@ -36,6 +36,8 @@ var _chars: Dictionary = {}          # char_id -> {node: Control, pose: String, 
 var _tweens: Array[Tween] = []
 var _bg_tween: Tween = null
 var _cg_tween: Tween = null
+var _bg_old: Control = null          # previous background waiting to be freed
+var _cg_old: Control = null          # previous CG waiting to be freed
 var _fx_tween: Tween = null
 var _transition_tween: Tween = null
 
@@ -142,28 +144,39 @@ func visible_chars() -> Array:
 ## Shows background [param id] with transition [param trans] (`fade`, `cut`) over [param dur] seconds.
 func show_bg(id: String, trans: String = "fade", dur: float = 0.35) -> void:
 	_bg_id = id
-	var node: Control = _make_full_placeholder("bg/" + id) if _texture_or_null("bg/" + id) == null else _make_texture_rect(_ctx.assets.image("bg/" + id))
+	var tex: Texture2D = _texture_or_null("bg/" + id)
+	var node: Control = _make_full_placeholder("bg/" + id) if tex == null else _make_texture_rect(tex)
 	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	node.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_bg_layer.add_child(node)
 	if _bg_tween != null and _bg_tween.is_valid():
 		_bg_tween.kill()
+	_bg_tween = null
+	# An interrupted crossfade may still have an older node waiting to be freed.
+	if _bg_old != null and is_instance_valid(_bg_old):
+		_bg_old.queue_free()
+	_bg_old = null
 	var old: Control = _bg_current
 	if trans == "cut" or dur <= 0.0 or old == null or not is_inside_tree():
 		node.modulate.a = 1.0
 		_bg_current = node
-		if old != null:
+		if old != null and is_instance_valid(old):
 			old.queue_free()
 		return
 	# Crossfade: the new background fades in over the old one, then replaces it.
 	node.modulate.a = 0.0
 	_bg_current = node
+	_bg_old = old
 	_bg_tween = create_tween()
 	_bg_tween.tween_property(node, "modulate:a", 1.0, dur)
-	_bg_tween.tween_callback(func():
-		if old != null and is_instance_valid(old):
-			old.queue_free()
-	)
+	_bg_tween.tween_callback(_finish_bg_crossfade)
+
+
+func _finish_bg_crossfade() -> void:
+	if _bg_old != null and is_instance_valid(_bg_old):
+		_bg_old.queue_free()
+	_bg_old = null
+	_bg_tween = null
 
 
 func _on_bg_changed(id: String, trans: String, dur: float) -> void:
@@ -183,7 +196,16 @@ func show_char(char_id: String, pose: String, pos: Variant = "center", layer: in
 		_chars_layer.add_child(node)
 		created = true
 	else:
-		_replace_char_visual(node, char_id, pose)
+		var replaced: Control = _replace_char_visual(node, char_id, pose)
+		if replaced != node:
+			# Placeholder upgraded to a real sprite: swap the nodes in place.
+			replaced.modulate.a = 0.0
+			_chars_layer.add_child(replaced)
+			if node.get_parent() != null:
+				node.get_parent().remove_child(node)
+			node.queue_free()
+			node = replaced
+			created = true
 	if node is TextureRect:
 		(node as TextureRect).flip_h = flip
 	entry = {"node": node, "pose": pose, "pos": pos, "layer": layer, "flip": flip}
@@ -252,19 +274,31 @@ func _make_char_node(char_id: String, pose: String) -> Control:
 	return rect
 
 
-func _replace_char_visual(node: Control, char_id: String, pose: String) -> void:
+## Updates [param node] to show the texture for `char/<char_id>/<pose>`.
+## Returns the node to use: either [param node] itself, or a new TextureRect when a
+## placeholder is upgraded to real art.
+func _replace_char_visual(node: Control, char_id: String, pose: String) -> Control:
 	var key: String = "char/%s/%s" % [char_id, pose]
 	var tex: Texture2D = _texture_or_null(key)
 	if node is TextureRect:
-		(node as TextureRect).texture = tex
-		if tex == null:
-			(node as TextureRect).visible = false
-	elif node.has_meta("placeholder_key"):
-		if node.get_meta("placeholder_key") != key:
-			var label: Label = node.get_node_or_null("Label") as Label
-			if label != null:
-				label.text = "[missing %s]" % key
-			node.set_meta("placeholder_key", key)
+		var rect: TextureRect = node as TextureRect
+		rect.texture = tex
+		# A missing pose hides the sprite; a later valid pose must show it again.
+		rect.visible = tex != null
+		return node
+	if tex != null:
+		var upgraded := TextureRect.new()
+		upgraded.texture = tex
+		upgraded.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		upgraded.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		upgraded.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		return upgraded
+	if node.has_meta("placeholder_key") and node.get_meta("placeholder_key") != key:
+		var label: Label = node.get_node_or_null("Label") as Label
+		if label != null:
+			label.text = "[missing %s]" % key
+		node.set_meta("placeholder_key", key)
+	return node
 
 
 func _make_char_placeholder(key: String) -> Control:
@@ -321,37 +355,55 @@ func show_cg(id: String, trans: String = "fade", dur: float = 0.4) -> void:
 	_cg_layer.add_child(node)
 	if _cg_tween != null and _cg_tween.is_valid():
 		_cg_tween.kill()
+	_cg_tween = null
+	# Free a node left over from an interrupted crossfade before starting over.
+	if _cg_old != null and is_instance_valid(_cg_old):
+		_cg_old.queue_free()
+	_cg_old = null
 	var old: Control = _cg_current
 	_cg_current = node
-	if trans == "cut" or dur <= 0.0 or not is_inside_tree():
+	if trans == "cut" or dur <= 0.0 or old == null or not is_inside_tree():
 		node.modulate.a = 1.0
-		if old != null:
+		if old != null and is_instance_valid(old):
 			old.queue_free()
 		return
 	node.modulate.a = 0.0
+	_cg_old = old
 	_cg_tween = create_tween()
 	_cg_tween.tween_property(node, "modulate:a", 1.0, dur)
-	_cg_tween.tween_callback(func():
-		if old != null and is_instance_valid(old):
-			old.queue_free()
-	)
+	_cg_tween.tween_callback(_finish_cg_crossfade)
+
+
+func _finish_cg_crossfade() -> void:
+	if _cg_old != null and is_instance_valid(_cg_old):
+		_cg_old.queue_free()
+	_cg_old = null
+	_cg_tween = null
 
 
 ## Hides the current CG.
 func hide_cg(trans: String = "fade", dur: float = 0.3) -> void:
 	_cg_id = ""
+	if _cg_tween != null and _cg_tween.is_valid():
+		_cg_tween.kill()
+	_cg_tween = null
+	# Whatever was still fading out is removed immediately.
+	if _cg_old != null and is_instance_valid(_cg_old):
+		_cg_old.queue_free()
+	_cg_old = null
 	var old: Control = _cg_current
 	_cg_current = null
 	if old == null or not is_instance_valid(old):
 		return
-	if _cg_tween != null and _cg_tween.is_valid():
-		_cg_tween.kill()
 	if trans == "cut" or dur <= 0.0 or not is_inside_tree():
 		old.queue_free()
 		return
 	_cg_tween = create_tween()
 	_cg_tween.tween_property(old, "modulate:a", 0.0, dur)
-	_cg_tween.tween_callback(old.queue_free)
+	_cg_tween.tween_callback(func():
+		old.queue_free()
+		_cg_tween = null
+	)
 
 
 func _on_cg_shown(id: String, trans: String, dur: float) -> void:
@@ -443,6 +495,7 @@ func rebuild(stage: Dictionary) -> void:
 	for child in _bg_layer.get_children():
 		child.queue_free()
 	_bg_current = null
+	_bg_old = null
 	_bg_id = str(stage.get("bg", ""))
 	if _bg_id != "":
 		var tex: Texture2D = _texture_or_null("bg/" + _bg_id)
@@ -463,6 +516,7 @@ func rebuild(stage: Dictionary) -> void:
 	for child in _cg_layer.get_children():
 		child.queue_free()
 	_cg_current = null
+	_cg_old = null
 	_cg_id = str(stage.get("cg", ""))
 	if _cg_id != "":
 		show_cg(_cg_id, "cut", 0.0)
@@ -547,6 +601,8 @@ func _play_shake(strength: float, dur: float) -> void:
 func _track(tween: Tween) -> void:
 	if tween != null:
 		_tweens.append(tween)
+		# Finished tweens remove themselves so the list never grows unbounded.
+		tween.finished.connect(func(): _tweens.erase(tween))
 
 
 func _kill_all_tweens() -> void:

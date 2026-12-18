@@ -67,10 +67,11 @@ uv run --project tools vnkit validate-ir game/data/scripts
 ```
 
 Outputs: `game/data/scripts/*.vns`, `game/data/text/ja.json`,
-`game/data/manifest.json`. See `docs/IR_SPEC.md` for the IR and
-`docs/ADAPTERS.md` for the supported KAG subset, manifest key conventions and
-the asset folder layout (`assets/bg`, `assets/chars/<id>/<pose>`, `assets/cg`,
-`assets/ui`, `assets/audio/{bgm,se,voice}`, `assets/movies`).
+`game/data/manifest.json`. Scenario files may be UTF-8 or CP932 (Shift-JIS);
+both are decoded to Unicode at this boundary. See `docs/IR_SPEC.md` for the IR
+and `docs/ADAPTERS.md` for the supported KAG subset, manifest key conventions
+and the asset folder layout (`assets/bg`, `assets/chars/<id>/<pose>`,
+`assets/cg`, `assets/ui`, `assets/audio/{bgm,se,voice}`, `assets/movies`).
 
 ### Assets
 
@@ -211,16 +212,20 @@ Release checklist:
 ### macOS notes
 
 - `VNTheme` uses `SystemFont` chains (Hiragino Sans/Mincho, Apple SD Gothic
-  Neo, …). `user://` maps to `~/Library/Application Support/Godot/app_userdata/<name>`
-  (the demo sets `config/use_custom_user_dir=true`).
+  Neo, …).
+- `user://` maps to `~/Library/Application Support/Godot/app_userdata/<project name>`
+  by default. With `application/config/use_custom_user_dir=true` (as in the
+  demo, `custom_user_dir_name="vn-port-kit-demo"`) it maps to
+  `~/Library/Application Support/<custom name>`.
 - For distribution outside ad-hoc signing, configure `codesign/*` and
   `notarization/*` in `export_presets.cfg`.
 - Retina/HiDPI works through Godot's stretch settings; `display/high_res=true`.
 
 ### Windows notes
 
-- The game uses Godot's Unicode APIs and `user://` (`%APPDATA%\Godot\app_userdata\<name>`);
-  no ANSI code page, locale or registry assumptions exist in the kit.
+- The game uses Godot's Unicode APIs and `user://`: `%APPDATA%\Godot\app_userdata\<project name>`
+  by default, or `%APPDATA%\<custom name>` with `use_custom_user_dir=true`.
+  No ANSI code page, locale or registry assumptions exist in the kit.
 - Test with the system locale set to Korean/English and toggling "Beta: Use
   Unicode UTF-8 for worldwide language support" — behaviour must be identical.
 - `application/modify_resources=false` avoids needing `rcedit` during export;

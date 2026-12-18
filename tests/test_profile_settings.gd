@@ -122,10 +122,15 @@ func test_profile_reset_all_and_corrupt_file() -> void:
 	env.ctx.profile.mark_read("t_hello")
 	env.ctx.profile.unlock_cg("cg_01")
 	env.ctx.settings.set_value("text_speed", 90.0)
+	env.ctx.settings.set_value("locale", "en")
+	assert_eq(env.ctx.loc.get_locale(), "en")
 	env.ctx.profile.reset_all()
 	assert_eq(env.ctx.profile.read_count(), 0)
 	assert_false(env.ctx.profile.is_unlocked("cg", "cg_01"))
 	assert_eq(env.ctx.profile.settings.get_value("text_speed"), 45.0)
+	# Resetting the profile reconciles the active locale back to the title default.
+	assert_eq(env.ctx.profile.settings.get_value("locale"), "ja")
+	assert_eq(env.ctx.loc.get_locale(), "ja")
 	# Corrupt profile file falls back to defaults instead of crashing.
 	VNStorage.write_text(env.user_dir.path_join("profile.json"), "not json at all")
 	env.build_context()

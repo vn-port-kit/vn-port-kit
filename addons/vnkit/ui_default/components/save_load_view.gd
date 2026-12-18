@@ -233,7 +233,9 @@ func _slot_name(slot: int) -> String:
 func _format_date(unix_time: float) -> String:
 	if unix_time <= 0.0:
 		return "—"
-	var d: Dictionary = Time.get_datetime_dict_from_unix_time(int(unix_time))
+	# Saved timestamps are UTC; convert to local time for display.
+	var bias_minutes: int = int(Time.get_time_zone_from_system().get("bias", 0))
+	var d: Dictionary = Time.get_datetime_dict_from_unix_time(int(unix_time) + bias_minutes * 60)
 	return "%04d-%02d-%02d %02d:%02d" % [int(d.get("year", 0)), int(d.get("month", 0)), int(d.get("day", 0)), int(d.get("hour", 0)), int(d.get("minute", 0))]
 
 

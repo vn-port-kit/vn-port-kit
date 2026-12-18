@@ -63,7 +63,7 @@ Durations are seconds (adapters convert from milliseconds).
 | --- | --- | --- | --- |
 | `nop` | – | – | Does nothing. |
 | `label` | `name` | – | Emits `label_reached(name)`. |
-| `jump` | `target` | `script` | Jumps to `target` in the current script. With `script` ≠ current script id, loads that script first and emits `script_switched(script)`. |
+| `jump` | `target` | `script` | Jumps to `target` in the current script. With `script` ≠ current script id, loads that script first, clears the call stack (return addresses belong to the old script) and emits `script_switched(script)`. |
 | `call` | `target` | – | Pushes the return address and jumps to `target`. |
 | `ret` | – | – | Pops the return address. With an empty stack the script finishes. |
 | `if` | `cond`, `target` | – | Jumps to `target` when `cond` evaluates truthy. |
@@ -231,7 +231,9 @@ Reserved key conventions:
 - On `restore()`: the runtime reloads `script_id`, restores flags/RNG/stage/audio,
   emits `stage_resynced(stage)` and syncs audio, then re-emits the pending line,
   choices, timer or plugin (re-invoking the plugin handler). The line/choice is
-  re-resolved in the current locale.
+  re-resolved in the current locale. If a saved choice has no visible options
+  any more (flags changed since saving), it is skipped and execution continues
+  from the saved `pc`.
 - JSON numbers are stored as floats; condition evaluation treats `2 == 2.0`.
 - Read-text history, gallery unlocks and settings live in the **profile**
   (`<user_dir>/profile.json`), not in save slots.

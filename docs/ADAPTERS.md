@@ -59,6 +59,10 @@ and strictly validated: unknown commands or missing attributes fail with
 
 ### Scenario syntax
 
+Scenario files are read as UTF-8 (an optional BOM is accepted); if a file is not
+valid UTF-8 it is decoded as **CP932 (Shift-JIS)**. Decoding happens here, at the
+adapter boundary, so the compiled IR and text tables are always Unicode.
+
 | Syntax | Meaning |
 | --- | --- |
 | `; comment`, `// comment` | Ignored. |
@@ -93,9 +97,9 @@ Unknown tags stay in the text and are rendered literally by the runtime.
 | KAG command | IR instruction | Notes |
 | --- | --- | --- |
 | `@bg storage="bg_room" trans="fade" time="700"` | `bg` | `time` is milliseconds → `dur` seconds. |
-| `@bgm` / `@playbgm storage="bgm_x" loop="true" fadein="1200" vol="0.8"` | `bgm` | `fadein`/`fade` in ms → `fade` seconds. |
+| `@bgm` / `@playbgm storage="bgm_x" loop="true" fadein="1200" vol="0.8"` | `bgm` | `fadein`/`fade` in ms → `fade` seconds. `vol` accepts linear 0–1 or KiriKiri-style 0–100 percentages (values > 1 are divided by 100 and clamped). |
 | `@stopbgm fadeout="900"` | `bgm_stop` | `fadeout`/`fade` → `fade`. |
-| `@se storage="se_click" vol="0.5"` | `se` | |
+| `@se storage="se_click" vol="0.5"` | `se` | `vol` normalised like `@bgm`. |
 | `@show char="mio" pose="smile" pos="center" layer="1" flip="true" trans="fade" time="300"` | `char_show` | `pose` defaults to `normal`, `pos` to `center`; numeric `pos` becomes a float. |
 | `@hide char="mio" time="100"` | `char_hide` | |
 | `@hideall` | `char_hide_all` | |

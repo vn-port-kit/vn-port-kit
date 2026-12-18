@@ -131,6 +131,8 @@ func reset_all() -> void:
 	unlocked_bgm = {}
 	settings.reset_to_defaults()
 	settings.apply_config_defaults(_config)
+	# Notify listeners (locale reconciliation, bus.settings_changed) of the reset.
+	settings.changed.emit("locale")
 	save()
 	changed.emit()
 

@@ -44,6 +44,7 @@ func new_game() -> bool:
 	ctx.runtime.stop()
 	if ctx.audio != null:
 		ctx.audio.stop_voice()
+		ctx.audio.stop_preview()
 	# Validate first so a broken title does not flash the ADV screen.
 	var script: VNScript = ctx.scripts.load_script(ctx.config.default_script)
 	if script == null or script.label_index(ctx.config.start_label) < 0:
@@ -75,6 +76,7 @@ func load_slot(slot: int) -> bool:
 	ctx.runtime.stop()
 	if ctx.audio != null:
 		ctx.audio.stop_voice()
+		ctx.audio.stop_preview()
 	_set_screen(SCREEN_ADV)
 	if not ctx.runtime.restore(state_dict):
 		_set_screen(SCREEN_TITLE)
@@ -106,6 +108,7 @@ func to_title() -> void:
 	ctx.runtime.stop()
 	if ctx.audio != null:
 		ctx.audio.stop_voice()
+		ctx.audio.stop_preview()
 		ctx.audio.stop_bgm(0.4)
 	_set_screen(SCREEN_TITLE)
 

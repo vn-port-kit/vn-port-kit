@@ -65,8 +65,8 @@ one with a small, explicit design:
   control to a registered handler (via `ctx.ui_host`) and resumes the script
   with a result. The demo's `star_brew` mini game branches the story.
 - **Testable by construction.** `VNContext` runs without a scene tree. The repo
-  has 109 headless GDScript tests (including a golden event trace of the full
-  demo playthrough), 43 Python tests, a windowed visual tour that captures the
+  has 116 headless GDScript tests (including a golden event trace of the full
+  demo playthrough), 76 Python tests, a windowed visual tour that captures the
   screenshots above, and CI exporting macOS + Windows builds.
 
 ## Quick start
@@ -180,10 +180,10 @@ docs/              DESIGN.md, PORTING_GUIDE.md, IR_SPEC.md, ADAPTERS.md, UI_CONT
 Everything below is reproducible from a clean checkout; see
 [docs/VERIFICATION.md](docs/VERIFICATION.md) for the full log.
 
-- `godot --headless --path . --script res://tests/run_tests.gd` → **109 tests,
-  109 passed** (core, UI components, demo end-to-end with golden trace)
-- `uv run --project tools pytest` → **43 passed** (XP3, text tables, KAG
-  compiler, CLI, demo freshness and translation coverage)
+- `godot --headless --path . --script res://tests/run_tests.gd` → **116 tests,
+  116 passed** (core, audio, UI components, demo end-to-end with golden trace)
+- `uv run --project tools pytest` → **76 passed** (XP3, text tables, KAG
+  compiler, IR/condition parity, CLI, demo freshness and translation coverage)
 - `uv run --project tools python tools/build_demo.py --check` → `game/data` is
   up to date with the demo source
 - Exports: macOS universal `.zip` (x86_64 + arm64, ad-hoc signed) and Windows

@@ -242,6 +242,32 @@ func test_cross_script_jump() -> void:
 	assert_eq(rt.state_id, VNRuntime.State.FINISHED)
 
 
+func test_cross_script_jump_resets_call_stack() -> void:
+	_make_env()
+	env.write_script("main", [
+		{"op": "label", "name": "start"},
+		{"op": "call", "target": "sub"},
+		{"op": "jump", "target": "start", "script": "part2"},
+		{"op": "label", "name": "sub"},
+		{"op": "say", "text": "t_hello"},
+		{"op": "ret"},
+	])
+	env.write_script("part2", [
+		{"op": "label", "name": "start"},
+		{"op": "ret"},
+		{"op": "say", "text": "t_bye"},
+		{"op": "end"},
+	])
+	assert_true(rt.start())
+	assert_eq(env.ctx.state.call_stack.size(), 1)
+	assert_true(rt.send_intent(&"advance"))
+	# Jumping to another script drops the old script's return address, so the
+	# `ret` at part2:start finishes the script instead of jumping to a stale pc.
+	assert_eq(env.ctx.state.script_id, "part2")
+	assert_eq(env.ctx.state.call_stack.size(), 0)
+	assert_eq(rt.state_id, VNRuntime.State.FINISHED)
+
+
 func test_wait_timer_and_playtime() -> void:
 	_make_env()
 	env.write_script("main", [

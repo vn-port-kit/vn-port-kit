@@ -154,7 +154,7 @@ def _build_from_dir(src_dir: Path, out_dir: Path, translations: str | Path | Non
     for ks_path in ordered_scripts:
         script_id = ks_path.stem
         compiler = _ScenarioCompiler(script_id, source=ks_path.name, allocator=counter, shared_text=text_table)
-        compiler.feed(ks_path.read_text(encoding="utf-8"))
+        compiler.feed(_read_scenario_text(ks_path))
         doc = ir.document(script_id, compiler.instructions, source=ks_path.name)
         errors = ir.validate_document(doc)
         if errors:
@@ -195,14 +195,20 @@ def _build_from_dir(src_dir: Path, out_dir: Path, translations: str | Path | Non
 
 
 class _TextIdAllocator:
-    """Allocates sequential `t_0001` ids shared across all scripts of a title."""
+    """Allocates sequential `t_0001` ids shared across all scripts of a title.
+
+    Fixed ids (`preferred`, from `@textid`) are returned as-is and do not consume
+    a sequential id, so pinning one line never shifts the ids of later lines.
+    """
 
     def __init__(self) -> None:
         self.count = 0
 
     def next(self, preferred: str | None = None) -> str:
+        if preferred:
+            return preferred
         self.count += 1
-        return preferred or f"t_{self.count:04d}"
+        return f"t_{self.count:04d}"
 
 
 # --- Attribute / expression helpers ------------------------------------------------
@@ -262,6 +268,36 @@ def _to_float(value: str | None, default: float) -> float:
     if value is None or value.strip() == "":
         return default
     return float(value)
+
+
+def _norm_vol(value: str | None, default: float = 1.0) -> float:
+    """Normalises a KAG volume to 0.0–1.0.
+
+    KiriKiri scenarios commonly use 0–100 percentages (`vol="50"`), while the IR
+    and audio director use linear 0–1 gains. Values greater than 1 are treated as
+    percentages; the result is clamped to 0–1.
+    """
+    if value is None or value.strip() == "":
+        return default
+    volume = float(value)
+    if volume > 1.0:
+        volume /= 100.0
+    return max(0.0, min(1.0, volume))
+
+
+def _read_scenario_text(path: Path) -> str:
+    """Reads a `.ks` scenario as UTF-8 (optional BOM), falling back to CP932.
+
+    Real KiriKiri scenarios are frequently Shift-JIS encoded; decoding happens
+    here, at the adapter boundary, so the rest of the pipeline is Unicode-only.
+    """
+    raw = path.read_bytes()
+    for encoding in ("utf-8-sig", "cp932"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    raise KAGCompileError(f"{path.name}: cannot decode scenario as UTF-8 or CP932")
 
 
 def _convert_expr(exp: str) -> str:
@@ -451,7 +487,7 @@ class _ScenarioCompiler:
             id=a["storage"],
             loop=_to_bool(a.get("loop"), True),
             fade=_to_float(fade, 500.0) / 1000.0,
-            vol=_to_float(a.get("vol"), 1.0),
+            vol=_norm_vol(a.get("vol"), 1.0),
         )
 
     _cmd_playbgm = _cmd_bgm
@@ -464,7 +500,7 @@ class _ScenarioCompiler:
 
     def _cmd_se(self, a: dict[str, str]) -> None:
         self._require(a, "storage", "@se")
-        self._emit("se", id=a["storage"], vol=_to_float(a.get("vol"), 1.0))
+        self._emit("se", id=a["storage"], vol=_norm_vol(a.get("vol"), 1.0))
 
     def _cmd_show(self, a: dict[str, str]) -> None:
         self._require(a, "char", "@show")

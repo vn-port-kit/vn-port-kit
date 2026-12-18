@@ -29,9 +29,10 @@ static func from_dict(data: Variant, fallback_id: String = "") -> VNScript:
 	s.script_id = str(d.get("script_id", fallback_id))
 	s.source = str(d.get("source", ""))
 
-	# Check the IR version before looking at instructions.
+	# Check the IR version before looking at instructions (1 and 1.0 are accepted;
+	# fractional values such as 1.5 are not).
 	var ver: Variant = d.get("ir_version", null)
-	if not (ver is int or ver is float) or int(ver) != VNIr.IR_VERSION:
+	if not (ver is int or ver is float) or float(ver) != float(VNIr.IR_VERSION):
 		s.errors.append("unsupported ir_version: %s (expected %d)" % [str(ver), VNIr.IR_VERSION])
 
 	# Validate every instruction's shape first.

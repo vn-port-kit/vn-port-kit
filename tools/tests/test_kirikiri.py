@@ -249,6 +249,48 @@ def test_plugin_chapter_define_and_textid():
     assert "t_0001" not in table
 
 
+def test_textid_does_not_consume_sequential_ids():
+    text = '*start\n@textid id="t_pinned"\n一行目\n二行目\n@textid id="t_pinned_2"\n三行目\n四行目\n@end\n'
+    ins, table, _, doc = _compile(text)
+    assert ir.validate_document(doc) == []
+    assert [i["text"] for i in ins if i["op"] == "say"] == ["t_pinned", "t_0001", "t_pinned_2", "t_0002"]
+    assert "t_0003" not in table
+
+
+def test_volume_values_above_one_are_percentages():
+    ins, _, _, doc = _compile(
+        '*start\n@bgm storage="b" vol="50"\n@se storage="s" vol="0.25"\n@se storage="s2" vol="150"\n@end\n'
+    )
+    assert ir.validate_document(doc) == []
+    assert ins[1]["vol"] == 0.5
+    assert ins[2]["vol"] == 0.25
+    assert ins[3]["vol"] == 1.0
+
+
+def test_cp932_scenario_is_decoded(tmp_path):
+    src = tmp_path / "src"
+    (src / "scenario").mkdir(parents=True)
+    text = "*start\n#mio\n「こんにちは、世界！」\nおわり\n@end\n"
+    (src / "scenario" / "main.ks").write_bytes(text.encode("cp932"))
+    out = tmp_path / "data"
+    report = kirikiri.build(src, out)
+    assert report.scripts == ["main"]
+    table = json.loads((out / "text" / "ja.json").read_text(encoding="utf-8"))
+    assert table["t_0001"] == "「こんにちは、世界！」"
+    assert table["t_0002"] == "おわり"
+    doc = json.loads((out / "scripts" / "main.vns").read_text(encoding="utf-8"))
+    assert ir.validate_document(doc) == []
+
+
+def test_undecodable_scenario_is_reported(tmp_path):
+    src = tmp_path / "src"
+    (src / "scenario").mkdir(parents=True)
+    # 0x81 followed by 0x20 is an invalid CP932 sequence and not valid UTF-8.
+    (src / "scenario" / "main.ks").write_bytes(b"*start\n\x81\x20\n")
+    with pytest.raises(kirikiri.KAGCompileError, match="UTF-8 or CP932"):
+        kirikiri.build(src, tmp_path / "data")
+
+
 def test_expression_conversion_strips_flag_prefixes():
     assert kirikiri._convert_expr("f.trust >= 2") == "trust >= 2"
     assert kirikiri._convert_expr("sf.flag == 1 && !f.other") == "flag == 1 && !other"

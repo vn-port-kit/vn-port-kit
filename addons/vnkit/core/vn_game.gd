@@ -22,6 +22,10 @@ func _ready() -> void:
 ## Loads the title configuration and builds the context. Safe to call again.
 func boot() -> bool:
 	booted = false
+	# Release a previous context when boot() is called again.
+	if ctx != null:
+		ctx.dispose()
+		ctx = null
 	var config_path: String = str(ProjectSettings.get_setting("vnkit/config_path", "res://game/title.tres"))
 	if not ResourceLoader.exists(config_path):
 		VNLog.error("VN: VNConfig not found at %s" % config_path)

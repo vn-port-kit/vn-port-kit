@@ -285,6 +285,27 @@ func test_save_slot_payload_survives_json_roundtrip() -> void:
 	assert_eq(record["meta"]["nested"]["list"], [1.0, "a", true])
 
 
+func test_restore_skips_choice_with_no_visible_options() -> void:
+	_make()
+	env.write_script("main", [
+		{"op": "label", "name": "start"},
+		{"op": "choice", "options": [{"text": "t_choice_a", "target": "a", "cond": "flag >= 1"}]},
+		{"op": "label", "name": "a"},
+		{"op": "say", "text": "t_bye"},
+		{"op": "end"},
+	])
+	# A save made while the choice was visible, restored with flags that hide all
+	# options: the runtime must continue past the choice instead of stalling.
+	var rt: VNRuntime = env.ctx.runtime
+	assert_true(rt.restore({
+		"script_id": "main", "pc": 2, "flags": {"flag": 0}, "wait": {"kind": "choice", "pc": 1, "remaining": 0.0},
+	}))
+	assert_eq(rt.state_id, VNRuntime.State.WAIT_INPUT)
+	assert_eq(rt.waiting_instruction().get("text", ""), "t_bye")
+	assert_true(rt.send_intent(&"advance"))
+	assert_eq(rt.state_id, VNRuntime.State.FINISHED)
+
+
 func test_restore_rejects_unknown_script_and_bad_state() -> void:
 	_make()
 	env.write_script("main", _rich_script())

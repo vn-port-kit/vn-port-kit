@@ -54,11 +54,14 @@ func build_context(opts: Dictionary = {}) -> VNContext:
 	if ctx != null:
 		ctx.dispose()
 		ctx = null
-	ctx = VNContext.create(config, {
+	var create_opts: Dictionary = {
 		"user_dir": user_dir,
 		"rng_seed": int(opts.get("rng_seed", 12345)),
 		"plugins": opts.get("plugins", {}),
-	})
+	}
+	if opts.has("audio_parent"):
+		create_opts["audio_parent"] = opts["audio_parent"]
+	ctx = VNContext.create(config, create_opts)
 	return ctx
 
 

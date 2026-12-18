@@ -128,6 +128,21 @@ func default_var(var_name: String, fallback: Variant = "") -> Variant:
 	return fallback
 
 
+## Returns every `__var.<key>` default from the locale fallback chain. Values from
+## the active locale win over the default locale and Japanese.
+func var_defaults() -> Dictionary:
+	var out: Dictionary = {}
+	for candidate in ["ja", _default_locale, _locale]:
+		if not _tables.has(candidate):
+			continue
+		var table: Dictionary = _tables[candidate]
+		for key in table:
+			var name: String = str(key)
+			if name.begins_with("__var."):
+				out[name.substr(6)] = table[key]
+	return out
+
+
 ## Ids requested through [method text] that were missing from every table.
 func missing_ids() -> PackedStringArray:
 	var ids: PackedStringArray = PackedStringArray(_missing.keys())

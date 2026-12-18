@@ -52,6 +52,13 @@ func test_bad_ir_version() -> void:
 	var s: VNScript = VNScript.from_dict(doc)
 	assert_false(s.is_valid())
 	assert_has(s.errors[0], "unsupported ir_version")
+	# Fractional versions are rejected; 1.0 is accepted as version 1.
+	doc["ir_version"] = 1.5
+	assert_false(VNScript.from_dict(doc).is_valid())
+	doc["ir_version"] = 1.0
+	assert_true(VNScript.from_dict(doc).is_valid())
+	doc["ir_version"] = "1"
+	assert_false(VNScript.from_dict(doc).is_valid())
 
 
 func test_duplicate_label() -> void:

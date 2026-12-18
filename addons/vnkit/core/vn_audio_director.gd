@@ -46,6 +46,7 @@ func _init() -> void:
 func setup(ctx: VNContext) -> void:
 	_ctx = ctx
 	_ensure_buses()
+	_assign_buses()
 	_apply_volumes()
 	if ctx != null and ctx.settings != null and not ctx.settings.changed.is_connected(_on_setting_changed):
 		ctx.settings.changed.connect(_on_setting_changed)
@@ -230,6 +231,17 @@ func _ensure_buses() -> void:
 			AudioServer.set_bus_name(idx, bus_name)
 			AudioServer.set_bus_send(idx, "Master")
 	_buses_ready = true
+
+
+func _assign_buses() -> void:
+	# Players are created on Master in _init(); route them to the category buses
+	# once those exist so the per-category volume settings take effect.
+	for p in _bgm_players:
+		p.bus = "BGM"
+	_preview_player.bus = "BGM"
+	for p in _se_players:
+		p.bus = "SE"
+	_voice_player.bus = "Voice"
 
 
 func _apply_volumes() -> void:

@@ -8,7 +8,6 @@ extends Control
 signal closed
 
 const LOCALE_NAMES: Dictionary = {"ja": "日本語", "ko": "한국어", "en": "English", "zh": "中文"}
-const TEXT_SPEED_MAX: float = 120.0
 
 var _ctx: VNContext = null
 var _title: Label = null
@@ -216,11 +215,12 @@ func _build_ui() -> void:
 	_language_row.add_child(_language_option)
 
 	# Text speed and auto delay.
+	# Slider ranges mirror the settings model so saved values are never pinned.
 	var speed_ref: Array = [null]
-	_speed_slider = _make_slider_row("text_speed", "Text speed", column, 0.0, TEXT_SPEED_MAX, 1.0, _on_speed_changed, speed_ref)
+	_speed_slider = _make_slider_row("text_speed", "Text speed", column, 0.0, VNSettings.TEXT_SPEED_MAX, 1.0, _on_speed_changed, speed_ref)
 	_speed_value = speed_ref[0]
 	var auto_ref: Array = [null]
-	_auto_slider = _make_slider_row("auto_delay", "Auto mode delay", column, 0.0, 5.0, 0.1, _on_auto_changed, auto_ref)
+	_auto_slider = _make_slider_row("auto_delay", "Auto mode delay", column, 0.0, VNSettings.AUTO_DELAY_MAX, 0.1, _on_auto_changed, auto_ref)
 	_auto_value = auto_ref[0]
 
 	# Volume sliders.

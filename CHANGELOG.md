@@ -68,3 +68,24 @@ All notable changes to this project are documented here. The format follows
 - **Docs & CI**
   - README, design, porting guide, IR spec, adapter guide, UI contract guide,
     verification log; GitHub Actions workflow for tests and macOS/Windows exports.
+
+### Fixed
+
+- `VNAudioDirector` now routes players to the `BGM` / `SE` / `Voice` buses so the
+  per-category volume settings actually apply; `stop_all()` added for clean exit.
+- `VNStageView`: interrupted background/CG crossfades no longer orphan nodes,
+  `cg_hide` during a crossfade removes both layers, placeholders upgrade to real
+  sprites, and a missing pose followed by a valid pose restores visibility.
+- `VNContext.variables()` now exposes every `__var.<key>` default (not only
+  `name`), matching the documented precedence flags > locale > config.
+- Cross-script `jump` clears the call stack instead of keeping stale return PCs.
+- `VNRuntime.restore()` skips choices with no visible options and continues from
+  the saved program counter; invalid-wait recovery emits `state_restored`.
+- `VNProfile.reset_all()` reconciles the active locale with the reset settings.
+- Save-slot dates are shown in local time; settings sliders share the model's
+  clamping constants; gallery preview stops when leaving via the flow; `VN.boot()`
+  disposes an existing context before rebooting.
+- KiriKiri adapter: CP932 scenario fallback, KiriKiri 0–100 `vol` normalisation,
+  `@textid` no longer consumes a sequential id.
+- Python IR validator now checks conditions and `bgm.fade` like the GDScript
+  runtime; `ir_version` must be exactly 1 (1.0 accepted, 1.5 rejected).

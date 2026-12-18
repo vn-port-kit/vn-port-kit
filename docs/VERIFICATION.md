@@ -18,7 +18,7 @@ godot --headless --path . --import
 godot --headless --path . --script res://tests/run_tests.gd
 ```
 
-Result: **109 tests, 109 passed, 0 failed** (~0.6 s), no engine errors/warnings,
+Result: **116 tests, 116 passed, 0 failed** (~0.6 s), no engine errors/warnings,
 no leaked objects at exit.
 
 | File | Tests | Covers |
@@ -26,15 +26,16 @@ no leaked objects at exit.
 | `tests/test_condition.gd` | 7 | literals, flags, comparisons, logic, precedence, errors |
 | `tests/test_rng.gd` | 8 | determinism, state round-trip, ranges, 32-bit bounds |
 | `tests/test_text.gd` | 9 | variable resolution/escaping, BBCode, ruby, waits, plain text, typing plans |
-| `tests/test_ir_script.gd` | 9 | IR validation, labels/targets, error reporting, library cache |
-| `tests/test_localization.gd` | 6 | locale switching, per-key fallback, speakers, vars, settings sync |
-| `tests/test_runtime.gd` | 15 | say/advance, read tracking, choices, set/if/jump/call/ret, cross-script jumps, timers, plugins (sync/async/missing), stage/audio events, re-entrant intents |
-| `tests/test_save_restore.gd` | 8 | snapshot/restore at say/choice/timer/plugin, slot listing, latest, corruption, thumbnails, JSON round-trip |
+| `tests/test_ir_script.gd` | 9 | IR validation, labels/targets, error reporting, library cache, version strictness |
+| `tests/test_localization.gd` | 6 | locale switching, per-key fallback, speakers, `__var.*` variables and precedence, settings sync |
+| `tests/test_runtime.gd` | 16 | say/advance, read tracking, choices, set/if/jump/call/ret, cross-script jumps & call-stack reset, timers, plugins (sync/async/missing), stage/audio events, re-entrant intents |
+| `tests/test_save_restore.gd` | 9 | snapshot/restore at say/choice/timer/plugin, empty-option choice recovery, slot listing, latest, corruption, thumbnails, JSON round-trip |
 | `tests/test_flow.gd` | 8 | title/adv/title transitions, autosave on chapter & choice, manual save/load, continue, gallery, quit, thumbnails |
-| `tests/test_profile_settings.gd` | 7 | clamping, persistence, config defaults, read DB, gallery unlocks, reset, storage helpers |
+| `tests/test_profile_settings.gd` | 7 | clamping, persistence, config defaults, read DB, gallery unlocks, reset (incl. locale reconciliation), storage helpers |
 | `tests/test_assets.gd` | 3 | manifest resolution, missing keys, reload |
+| `tests/test_audio.gd` | 4 | category buses (BGM/SE/Voice), volume→bus dB/mute, playback API with missing assets, runtime audio commands & restore sync |
 | `tests/test_ui_registry.gd` | 5 | default scene table, overrides, script/scene instantiation, contracts |
-| `tests/test_ui_components.gd` | 17 | textbox typewriter/wait tags/locale refresh, ruby label metrics, choices, stage events & rebuild, backlog, pause menu, confirm dialog, save/load view, settings view, default title/ADV screens, auto/skip modes, gallery, trace recorder |
+| `tests/test_ui_components.gd` | 18 | textbox typewriter/wait tags/locale refresh, ruby label metrics, choices, stage events/rebuild/crossfade cleanup/placeholder upgrade, backlog, pause menu, confirm dialog, save/load view, settings view, default title/ADV screens, auto/skip modes, gallery, trace recorder |
 | `tests/test_demo_e2e.gd` | 7 | demo config/data consistency, UI overrides, both branches, golden trace, save/load round-trip, language switching, ruby/wait normalisation |
 
 Golden trace: `tests/golden/demo_trace.json` (53 semantic events for the
@@ -48,13 +49,14 @@ uv sync --project tools
 uv run --project tools pytest -q
 ```
 
-Result: **43 passed** (~0.15 s).
+Result: **76 passed** (~0.2 s).
 
 | File | Tests | Covers |
 | --- | --- | --- |
 | `tools/tests/test_xp3.py` | 10 | pack/read round-trip, metadata/compression, determinism, directory pack/extract, compressed index, v2 indirect index, encrypted detection, corruption, unsafe paths |
 | `tools/tests/test_texttable.py` | 8 | sorted tables, CSV export layout, non-empty import, BOM/reserved columns, fresh tables, round-trip |
-| `tools/tests/test_kirikiri.py` | 15 | dialogue/speakers/voice, inline markup, all commands, aliases, jump/call/set, if/elsif/else nesting, choices/conditions, multi-link lines, plugins/chapters/ids, expression conversion, compile errors with line numbers, directory & XP3 builds, manifest scanning |
+| `tools/tests/test_kirikiri.py` | 19 | dialogue/speakers/voice, inline markup, all commands, aliases, jump/call/set, if/elsif/else nesting, choices/conditions, multi-link lines, plugins/chapters/ids, `@textid` counter behaviour, volume percentage normalisation, CP932 decoding & undecodable input, expression conversion, compile errors with line numbers, directory & XP3 builds, manifest scanning |
+| `tools/tests/test_ir.py` | 29 | condition grammar parity with `VNCondition` (valid/invalid cases), `if`/choice condition validation, `bgm.fade`/`wait`/`set`/`char_show` field checks, `ir_version` strictness, label/target errors |
 | `tools/tests/test_cli.py` | 6 | `build-kirikiri`, XP3 pack/extract, error exit codes, `text export-csv`/`import-csv`, `validate-ir`, `python -m vnkit` |
 | `tools/tests/test_demo_build.py` | 4 | demo data freshness, IR validity, translation coverage (ja/ko/en incl. all `__ui.*`), manifest ↔ asset consistency |
 
@@ -101,7 +103,7 @@ the plugin registry):
 ```bash
 unzip -q build/macos/VNPortKitDemo.zip -d build/macos/app
 "build/macos/app/VN Port Kit Demo.app/Contents/MacOS/VN Port Kit Demo" --headless -- --smoke
-# VNKit smoke test: OK (frames=110, lines=18)   exit code 0, 0 ERROR/WARNING lines
+# VNKit smoke test: OK (frames=113, lines=18)   exit code 0, 0 ERROR/WARNING lines
 ```
 
 The same smoke mode works from the editor binary:
@@ -146,7 +148,19 @@ ruby rendering, z-order and clipping.
   macOS and Windows builds, smoke-tests the exported macOS app headlessly and
   uploads both artifacts
 
-## 7. Known limitations verified
+## 7. Review pass
+
+An independent read-only review of the first pushed revision found 17 issues
+across core, UI, adapter and docs (for example players not routed to the BGM/SE/
+Voice buses, interrupted CG crossfades leaving stale nodes, `__var.*` only
+honoured for `name`, stale call stacks after cross-script jumps, missing CP932
+decoding, and a Python validator that skipped conditions). All were fixed and
+covered by new tests in `tests/test_audio.gd`, `tests/test_ui_components.gd`,
+`tests/test_runtime.gd`, `tests/test_save_restore.gd`,
+`tests/test_localization.gd`, `tests/test_profile_settings.gd`,
+`tools/tests/test_ir.py` and `tools/tests/test_kirikiri.py`.
+
+## 8. Known limitations verified
 
 - Encrypted XP3 archives raise a clear error (covered by a Python test).
 - KAG support is a strict subset; unsupported commands fail with `file:line`.

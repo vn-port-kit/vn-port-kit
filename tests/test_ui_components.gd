@@ -297,6 +297,59 @@ func test_stage_view_tracks_events_and_rebuilds() -> void:
 	assert_almost_eq(VNStageView._pos_to_anchor("bogus"), 0.5)
 
 
+func test_stage_view_crossfade_cleanup_and_placeholder_upgrade() -> void:
+	env = VNTestEnv.create({"name": "ui_stage2", "configure": Callable(self, "_configure_base"), "create_context": false})
+	env.install_default_text()
+	env.write_manifest({
+		"bg/bg_a": "bg/a.png", "bg/bg_b": "bg/b.png", "cg/cg_a": "cg/a.png", "cg/cg_b": "cg/b.png",
+		"char/mio/smile": "char/mio/smile.png",
+	})
+	env.build_context()
+	# In-memory textures stand in for imported files.
+	for key in ["bg/bg_a", "bg/bg_b", "cg/cg_a", "cg/cg_b", "char/mio/smile"]:
+		var img := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+		img.fill(Color("#88aaff"))
+		env.ctx.assets._cache[env.ctx.assets.path_for("images", key)] = ImageTexture.create_from_image(img)
+	var stage := VNStageView.new()
+	stage.setup(env.ctx)
+	_mount(stage)
+
+	# Interrupted background crossfade keeps at most current + pending-old nodes.
+	stage.show_bg("bg_a", "cut")
+	stage.show_bg("bg_b", "fade", 0.5)
+	stage.show_bg("bg_a", "fade", 0.5)
+	assert_eq(stage.current_bg(), "bg_a")
+	assert_eq(stage._bg_layer.get_child_count(), 3)
+	assert_true(stage._bg_layer.get_child(0).is_queued_for_deletion(), "first background is released")
+	assert_false(stage._bg_layer.get_child(1).is_queued_for_deletion(), "previous background waits for the fade")
+	stage._finish_bg_crossfade()
+	assert_true(stage._bg_layer.get_child(1).is_queued_for_deletion())
+
+	# Interrupted CG crossfade followed by hide_cg leaves nothing visible behind.
+	stage.show_cg("cg_a", "cut")
+	stage.show_cg("cg_b", "fade", 0.5)
+	stage.hide_cg("cut")
+	assert_eq(stage.current_cg(), "")
+	for child in stage._cg_layer.get_children():
+		assert_true(child.is_queued_for_deletion(), "stale CG must be released")
+	assert_null(stage._cg_old)
+
+	# Placeholder -> real art upgrade, and missing pose hides / restores visibility.
+	stage.show_char("mio", "sad", "center", 1, false, "cut", 0.0)   # missing: placeholder
+	var first_node: Control = stage._chars["mio"]["node"] as Control
+	assert_true(first_node is ColorRect)
+	stage.show_char("mio", "smile", "center", 1, false, "cut", 0.0)  # upgraded to a sprite
+	var second_node: TextureRect = stage._chars["mio"]["node"] as TextureRect
+	assert_not_null(second_node)
+	assert_true(second_node.texture != null)
+	assert_true(second_node.visible)
+	assert_true(first_node.is_queued_for_deletion())
+	stage.show_char("mio", "sad", "center", 1, false, "cut", 0.0)   # missing pose hides
+	assert_false(second_node.visible)
+	stage.show_char("mio", "smile", "center", 1, false, "cut", 0.0)  # valid pose shows again
+	assert_true(second_node.visible)
+
+
 # --- Backlog ---------------------------------------------------------------------
 
 func test_backlog_view_lists_localised_entries() -> void:

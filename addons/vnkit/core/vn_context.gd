@@ -122,13 +122,12 @@ func unregister_plugin(id: String) -> bool:
 
 
 ## Returns the variables available to text interpolation (`[name]`, `[var=key]`).
-## Precedence: game flags > locale default (`__var.<key>`) > config defaults.
+## Precedence: game flags > locale defaults (`__var.<key>`) > config defaults.
 func variables() -> Dictionary:
 	var vars: Dictionary = config.default_vars.duplicate(true)
-	for key in ["name"]:
-		var localized: Variant = loc.default_var(key, null)
-		if localized != null:
-			vars[key] = str(localized)
+	var localized: Dictionary = loc.var_defaults()
+	for key in localized:
+		vars[str(key)] = str(localized[key])
 	for key in state.flags:
 		var value: Variant = state.flags[key]
 		if typeof(value) in [TYPE_STRING, TYPE_STRING_NAME, TYPE_INT, TYPE_FLOAT, TYPE_BOOL]:
@@ -154,7 +153,7 @@ func dispose() -> void:
 		audio.detach()
 		if audio.get_parent() != null:
 			audio.get_parent().remove_child(audio)
-		audio.queue_free()
+		audio.free()
 		audio = null
 	ui_host = null
 	plugins.clear()
@@ -163,12 +162,11 @@ func dispose() -> void:
 		remove_meta(key)
 
 
-func _on_setting_changed(key: String) -> void:
-	# Switching language from the settings screen must update the active locale.
-	if key == "locale":
-		var wanted: String = str(profile.settings.get_value("locale", ""))
-		if wanted != "" and wanted != loc.get_locale():
-			loc.set_locale(wanted)
+func _on_setting_changed(_key: String) -> void:
+	# Keep the active locale in sync with settings (language switch, profile reset).
+	var wanted: String = str(profile.settings.get_value("locale", ""))
+	if wanted != "" and wanted != loc.get_locale():
+		loc.set_locale(wanted)
 	bus.settings_changed.emit()
 
 

@@ -181,6 +181,7 @@ func restore(state_dict: Dictionary) -> bool:
 				VNLog.error("VNRuntime: save points at invalid say instruction %d" % _waiting_pc)
 				state.wait = _EMPTY_WAIT.duplicate()
 				state_id = State.RUNNING
+				ctx.bus.state_restored.emit()
 				_run()
 				return true
 			state_id = State.WAIT_INPUT
@@ -198,7 +199,12 @@ func restore(state_dict: Dictionary) -> bool:
 				_run()
 				return true
 			ctx.bus.state_restored.emit()
+			# If no option is visible any more (flags changed since saving), the
+			# choice is skipped and execution continues from the saved pc.
+			state_id = State.RUNNING
 			_begin_choice(ins, _waiting_pc)
+			if state_id == State.RUNNING:
+				_run()
 		"timer":
 			_timer_remaining = maxf(float(state.wait.get("remaining", 0.0)), 0.0)
 			state_id = State.WAIT_TIMER
@@ -433,6 +439,8 @@ func _begin_choice(ins: Dictionary, pc: int) -> void:
 	if items.is_empty():
 		VNLog.warn("VNRuntime: choice at pc %d has no selectable options; skipping" % pc)
 		choice_items = []
+		_waiting_pc = -1
+		state.wait = _EMPTY_WAIT.duplicate()
 		return
 	choice_items = items
 	state_id = State.WAIT_CHOICE
@@ -527,6 +535,9 @@ func _do_jump(ins: Dictionary) -> void:
 			return
 		current_script = s
 		state.script_id = target_script
+		# Return addresses belong to the previous script; a cross-script jump
+		# cannot return into it.
+		state.call_stack.clear()
 		ctx.bus.script_switched.emit(StringName(target_script))
 	var idx: int = current_script.label_index(target)
 	if idx < 0:

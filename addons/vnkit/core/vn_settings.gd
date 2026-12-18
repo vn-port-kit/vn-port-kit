@@ -23,6 +23,11 @@ const DEFAULTS: Dictionary = {
 	"fullscreen": false,
 }
 
+## Valid range for the `text_speed` setting (characters per second).
+const TEXT_SPEED_MAX: float = 300.0
+## Valid range for the `auto_delay` setting (seconds).
+const AUTO_DELAY_MAX: float = 10.0
+
 var _values: Dictionary = {}
 var _loaded_keys: Dictionary = {}
 
@@ -83,9 +88,9 @@ func apply_config_defaults(config: VNConfig) -> void:
 	if not _loaded_keys.has("locale") or not str(_values.get("locale", "")) in config.locales:
 		_values["locale"] = config.default_locale
 	if not _loaded_keys.has("text_speed"):
-		_values["text_speed"] = clampf(config.text_speed_cps, 0.0, 300.0)
+		_values["text_speed"] = clampf(config.text_speed_cps, 0.0, TEXT_SPEED_MAX)
 	if not _loaded_keys.has("auto_delay"):
-		_values["auto_delay"] = clampf(config.auto_delay_sec, 0.0, 10.0)
+		_values["auto_delay"] = clampf(config.auto_delay_sec, 0.0, AUTO_DELAY_MAX)
 
 
 func _sanitize(key: String, value: Variant) -> Variant:
@@ -93,9 +98,9 @@ func _sanitize(key: String, value: Variant) -> Variant:
 		"locale":
 			return str(value)
 		"text_speed":
-			return clampf(float(value), 0.0, 300.0)
+			return clampf(float(value), 0.0, TEXT_SPEED_MAX)
 		"auto_delay":
-			return clampf(float(value), 0.0, 10.0)
+			return clampf(float(value), 0.0, AUTO_DELAY_MAX)
 		"skip_speed":
 			return clampf(float(value), 0.005, 0.5)
 		"master_volume", "bgm_volume", "se_volume", "voice_volume":
