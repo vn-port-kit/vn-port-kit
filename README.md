@@ -1,35 +1,17 @@
 # VN Port Kit
 
+[English](README.md) | [한국어](README.ko.md)
+
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Godot 4.7.2](https://img.shields.io/badge/Godot-4.7.2-478cbf.svg)](https://godotengine.org)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776ab.svg)](tools/pyproject.toml)
 
 A **Godot 4 starter kit for porting Japanese visual novels (미연시) to macOS and
-multilingual Windows** — a UI-agnostic VN runtime, a replaceable UI skeleton, an
-offline adapter toolchain, and a complete playable demo that shows how every
-piece fits together.
-
-![Demo title screen — 星降るアトリエ](docs/images/title.png)
-
-The bundled demo, **星降るアトリエ (Atelier of Falling Stars)**, is not a mockup:
-its KiriKiri/KAG sources are packed into an XP3 archive, compiled to IR by the
-Python adapter, and played by the same runtime and default UI you get as a
-template. It ships Japanese, Korean and English text, ruby, voice, choices,
-autosave, a Mode B mini game, a CG ending and two UI overrides.
-
-| Dialogue with custom textbox override | Ruby (furigana) rendered by `VNTextLabel` |
-| --- | --- |
-| ![Dialogue](docs/images/adv_dialogue.png) | ![Ruby narration](docs/images/adv_ruby.png) |
-| **Choices** | **Mode B plugin mini game** |
-| ![Choices](docs/images/choice.png) | ![Star brew mini game](docs/images/minigame.png) |
-| **CG ending** | **Save / load with thumbnails** |
-| ![CG ending](docs/images/cg.png) | ![Save slots](docs/images/save_load.png) |
-| **Settings with live language switch** | **Gallery** |
-| ![Korean settings](docs/images/settings_ko.png) | ![Gallery](docs/images/gallery.png) |
-
-More screenshots (backlog, pause menu, Korean dialogue, gallery music tab) are
-in [`docs/images/`](docs/images/).
+multilingual Windows**. It gives you a UI-agnostic VN runtime, a replaceable UI
+skeleton, an offline adapter toolchain, and tests/CI — everything you need to
+start a new port. A complete playable demo is bundled as a reference
+implementation.
 
 ## Why this kit
 
@@ -44,9 +26,8 @@ one with a small, explicit design:
   touches core or UI. See [docs/IR_SPEC.md](docs/IR_SPEC.md).
 - **UI skeleton, not UI framework.** Every screen and component is addressed by
   a logical id (`screen:title`, `component:textbox`, …) and can be overridden
-  per title with a `.tscn` or `.gd`. The demo overrides only the title screen
-  and the textbox's style hooks; everything else is reused. See
-  [docs/UI_CONTRACTS.md](docs/UI_CONTRACTS.md).
+  per title with a `.tscn` or `.gd`. You only replace what your title needs.
+  See [docs/UI_CONTRACTS.md](docs/UI_CONTRACTS.md).
 - **Unicode end-to-end.** Text is UTF-8/Unicode everywhere; CP932 is decoded
   only at the adapter boundary. Assets are addressed by ASCII manifest keys, so
   macOS NFC/NFD and Windows code pages never matter. No registry, no ANSI APIs,
@@ -63,19 +44,40 @@ one with a small, explicit design:
 - **Mode B without fighting the runtime.** Gameplay-heavy titles keep their
   mini games/menus as ordinary Godot scenes. A `plugin` instruction hands
   control to a registered handler (via `ctx.ui_host`) and resumes the script
-  with a result. The demo's `star_brew` mini game branches the story.
+  with a result.
 - **Testable by construction.** `VNContext` runs without a scene tree. The repo
-  has 116 headless GDScript tests (including a golden event trace of the full
-  demo playthrough), 76 Python tests, a windowed visual tour that captures the
-  screenshots above, and CI exporting macOS + Windows builds.
+  ships headless GDScript tests, Python tests for the toolchain, a windowed
+  visual tour that captures screenshots, and CI exporting macOS + Windows builds.
 
 ## Quick start
 
 Requirements: [Godot 4.7.2](https://godotengine.org/download) (standard build)
 and [uv](https://docs.astral.sh/uv/) for the Python tools.
 
+### Use it as a template
+
 ```bash
-# 1. Run the demo
+# 1. Scaffold your own title folder (copies demo/ to game/)
+./scripts/new_title.sh
+
+# 2. Edit game/title.tres, then build your game data
+uv run --project tools vnkit build-kirikiri <src|--xp3 game.xp3> --out game/data
+
+# 3. Run your title
+godot --path . --import
+godot --path .
+```
+
+The kit's defaults (`VNConfig.data_root`, `asset_root`, `plugins_script`, the
+adapter's `--res-prefix` and the `VN` autoload fallback config path) already
+assume `res://game/...`, the folder where **your** ported title lives. See
+[Porting a title](#porting-a-title) and
+[docs/PORTING_GUIDE.md](docs/PORTING_GUIDE.md) for the full workflow.
+
+### Run the bundled demo
+
+```bash
+# 1. Run the demo title (res://demo/title.tres)
 godot --path . --import
 godot --path .
 
@@ -144,10 +146,8 @@ docs/              DESIGN.md, PORTING_GUIDE.md, IR_SPEC.md, ADAPTERS.md, UI_CONT
 .github/workflows/ CI: tests on Linux/macOS/Windows, Python tests, macOS+Windows exports
 ```
 
-The kit's defaults (`VNConfig.data_root`, `asset_root`, `plugins_script`, the
-adapter's `--res-prefix` and the `VN` autoload's fallback config path) assume
-`res://game/...` — the folder where **your** ported title lives. The bundled demo
-keeps its own `demo/` folder so it can stay as a reference or be deleted.
+The bundled demo keeps its own `demo/` folder so it can stay as a reference or
+be deleted. Your ported title goes in `game/`.
 
 ## Porting a title
 
@@ -165,19 +165,36 @@ keeps its own `demo/` folder so it can stay as a reference or be deleted.
 4. Play through with the default skeleton to validate IR, text, manifest and
    saves before writing any UI code.
 5. Replace only what your title needs via `ui_overrides`: theme, components,
-   screens (see the demo's `demo/ui/title_screen.gd` and `textbox_view.gd`,
-   copied to `game/ui/` by the scaffold script).
+   screens (see the demo's `demo/ui/title_screen.gd` and `textbox_view.gd` as
+   reference; the scaffold script copies them to `game/ui/`).
 6. Put bespoke gameplay in `game/gameplay/` behind `plugin` instructions (see
-   `game/gameplay/star_brew.gd`).
+   `demo/gameplay/star_brew.gd` as an example).
 7. Test, export, and check the release checklist in
    [docs/PORTING_GUIDE.md](docs/PORTING_GUIDE.md).
+
+## Bundled demo (reference implementation)
+
+The bundled demo, **星降るアトリエ (Atelier of Falling Stars)**, is not a mockup.
+It follows the same porting workflow as a real title: its KiriKiri/KAG sources
+are packed into an XP3 archive, compiled to IR by the Python adapter, and played
+by the same runtime and default UI you get as a template. It ships Japanese,
+Korean and English text, ruby, voice, choices, autosave, a Mode B mini game, a
+CG ending and two UI overrides — useful as a reference while porting your own
+title, and safe to delete once you no longer need it.
+
+| Dialogue | Save / load |
+| --- | --- |
+| ![Dialogue](docs/images/adv_dialogue.png) | ![Save slots](docs/images/save_load.png) |
+
+More screenshots (title, ruby, choices, mini game, CG ending, settings, gallery,
+backlog, Korean dialogue) are in [`docs/images/`](docs/images/).
 
 ## Documentation
 
 | Document | Contents |
 | --- | --- |
-| [docs/DESIGN.md](docs/DESIGN.md) | Architecture, design decisions, limits and future work |
 | [docs/PORTING_GUIDE.md](docs/PORTING_GUIDE.md) | Step-by-step porting workflow, platform notes, release checklist |
+| [docs/DESIGN.md](docs/DESIGN.md) | Architecture, design decisions, limits and future work |
 | [docs/IR_SPEC.md](docs/IR_SPEC.md) | IR v1 opcodes, condition language, text markup, save state schema |
 | [docs/ADAPTERS.md](docs/ADAPTERS.md) | KAG subset, XP3 format support, manifest keys, translation workbench, adding adapters |
 | [docs/UI_CONTRACTS.md](docs/UI_CONTRACTS.md) | Logical UI ids, screen/component contracts, ruby rendering, theming, plugin UI |
