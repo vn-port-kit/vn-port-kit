@@ -171,13 +171,21 @@ func is_preview_playing() -> bool:
 	return _preview_player.playing
 
 
+## Stops every player immediately (BGM, SE pool, voice and gallery preview).
+func stop_all() -> void:
+	for p in _bgm_players + _se_players + [_voice_player, _preview_player]:
+		_kill_tween(p)
+		p.stop()
+	_bgm_id = ""
+	_preview_id = ""
+
+
 ## Stops playback and disconnects from the context (called by [method VNContext.dispose]).
 func detach() -> void:
 	if _ctx != null and _ctx.settings != null and _ctx.settings.changed.is_connected(_on_setting_changed):
 		_ctx.settings.changed.disconnect(_on_setting_changed)
+	stop_all()
 	for p in _bgm_players + _se_players + [_voice_player, _preview_player]:
-		_kill_tween(p)
-		p.stop()
 		p.stream = null
 	_ctx = null
 

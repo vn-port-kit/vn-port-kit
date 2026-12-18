@@ -54,6 +54,43 @@ func _boot() -> void:
 	else:
 		_show_screen(ctx.flow.screen)
 
+	# `--smoke` plays the title headlessly and exits with a pass/fail status. Used
+	# to verify exported builds (scripts, text tables, assets, plugins, overrides).
+	if "--smoke" in OS.get_cmdline_user_args():
+		_run_smoke_test.call_deferred()
+
+
+## Drives a quick automated playthrough: advances dialogue, picks the first option
+## and lets timers/plugins resolve. Prints `VNKit smoke test: OK|FAILED` and quits.
+func _run_smoke_test() -> void:
+	await get_tree().process_frame
+	if not ctx.flow.new_game():
+		print("VNKit smoke test: FAILED (could not start the default script)")
+		get_tree().quit(1)
+		return
+	var frames: int = 0
+	var advances: int = 0
+	while ctx.runtime.is_active() and frames < 7200:
+		frames += 1
+		match ctx.runtime.state_id:
+			VNRuntime.State.WAIT_INPUT:
+				advances += 1
+				ctx.runtime.send_intent(&"advance")
+			VNRuntime.State.WAIT_CHOICE:
+				ctx.runtime.send_intent(&"choice_selected", {"index": 0})
+			VNRuntime.State.WAIT_PLUGIN:
+				# A plugin UI that never completes would hang the smoke test.
+				if frames % 60 == 0:
+					ctx.runtime.complete_plugin(null)
+		await get_tree().process_frame
+	var ok: bool = ctx.runtime.state_id == VNRuntime.State.FINISHED and ctx.flow.screen == VNFlow.SCREEN_TITLE
+	print("VNKit smoke test: %s (frames=%d, lines=%d)" % ["OK" if ok else "FAILED", frames, advances])
+	# Stop audio and give the audio server a moment to release playbacks before exit.
+	if ctx.audio != null:
+		ctx.audio.stop_all()
+	await get_tree().create_timer(0.15).timeout
+	get_tree().quit(0 if ok else 1)
+
 
 func _on_screen_changed(screen: StringName) -> void:
 	if _built:

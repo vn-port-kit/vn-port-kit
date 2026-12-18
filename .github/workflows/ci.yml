@@ -20,7 +20,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Godot (Linux)
         if: runner.os == 'Linux'
@@ -28,6 +28,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y fonts-noto-cjk unzip
           curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          mkdir -p "$HOME/godot"
           unzip -q godot.zip -d "$HOME/godot"
           mv "$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64" "$HOME/godot/godot"
           chmod +x "$HOME/godot/godot"
@@ -37,19 +38,25 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_macos.universal.zip"
+          rm -rf "$HOME/godot"
+          mkdir -p "$HOME/godot"
           unzip -q godot.zip -d "$HOME/godot"
-          mv "$HOME/godot/Godot.app/Contents/MacOS/Godot" "$HOME/godot/godot"
-          chmod +x "$HOME/godot/godot"
+          xattr -dr com.apple.quarantine "$HOME/godot/Godot.app" 2>/dev/null || true
+          # Keep the binary inside its .app bundle (macOS kills it when moved out).
+          ln -sf "$HOME/godot/Godot.app/Contents/MacOS/Godot" "$HOME/godot/godot"
           echo "$HOME/godot" >> "$GITHUB_PATH"
 
       - name: Install Godot (Windows)
         if: runner.os == 'Windows'
-        shell: bash
+        shell: pwsh
         run: |
-          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_win64.exe.zip"
-          unzip -q godot.zip -d "$HOME/godot"
-          mv "$HOME/godot/Godot_v${GODOT_VERSION}_win64.exe" "$HOME/godot/godot.exe"
-          echo "$HOME/godot" >> "$GITHUB_PATH"
+          $version = "${{ env.GODOT_VERSION }}"
+          curl.exe -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/$version/Godot_v${version}_win64.exe.zip"
+          $dest = Join-Path $env:RUNNER_TEMP "godot"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Expand-Archive -Path godot.zip -DestinationPath $dest -Force
+          Rename-Item -Path (Join-Path $dest "Godot_v${version}_win64.exe") -NewName "godot.exe"
+          Add-Content -Path $env:GITHUB_PATH -Value $dest
 
       - name: Import project
         run: godot --headless --path . --import
@@ -61,9 +68,9 @@ jobs:
     name: Python tooling tests & demo freshness
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v10
         with:
           enable-cache: true
 
@@ -83,10 +90,10 @@ jobs:
     name: Export macOS & Windows builds
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Cache Godot export templates
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/Library/Application Support/Godot/export_templates/4.7.2.stable
           key: godot-export-templates-4.7.2-stable
@@ -94,9 +101,11 @@ jobs:
       - name: Install Godot and export templates
         run: |
           curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_macos.universal.zip"
+          rm -rf "$HOME/godot"
+          mkdir -p "$HOME/godot"
           unzip -q godot.zip -d "$HOME/godot"
-          mv "$HOME/godot/Godot.app/Contents/MacOS/Godot" "$HOME/godot/godot"
-          chmod +x "$HOME/godot/godot"
+          xattr -dr com.apple.quarantine "$HOME/godot/Godot.app" 2>/dev/null || true
+          ln -sf "$HOME/godot/Godot.app/Contents/MacOS/Godot" "$HOME/godot/godot"
           echo "$HOME/godot" >> "$GITHUB_PATH"
           TEMPLATE_DIR="$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
           if [ ! -f "$TEMPLATE_DIR/macos.zip" ]; then
@@ -124,16 +133,16 @@ jobs:
           unzip -q build/macos/VNPortKitDemo.zip -d build/macos/app
           APP="$(find build/macos/app -maxdepth 1 -name '*.app' | head -1)"
           lipo -info "$APP/Contents/MacOS/"*
-          "$APP/Contents/MacOS/"* --headless --quit-after 60
+          "$APP/Contents/MacOS/"* --headless -- --smoke
 
       - name: Upload macOS build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vn-port-kit-demo-macos
           path: build/macos/VNPortKitDemo.zip
 
       - name: Upload Windows build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vn-port-kit-demo-windows
           path: build/windows/VNPortKitDemo.exe

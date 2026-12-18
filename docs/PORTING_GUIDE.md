@@ -196,6 +196,8 @@ Release checklist:
 - [ ] `godot --headless --path . --import` and the GDScript suite pass
 - [ ] `uv run --project tools pytest` passes (adapter, demo freshness)
 - [ ] macOS export runs: unzip, launch the `.app`, complete a playthrough
+      (`"…/Contents/MacOS/VN Port Kit Demo" --headless -- --smoke` automates a
+      full playthrough of the default script and prints `VNKit smoke test: OK`)
 - [ ] Windows export runs on a non-Japanese locale (ko-KR / en-US) with and
       without "Beta: Use Unicode UTF-8 for worldwide language support"
 - [ ] `VNLocalization.missing_ids()` is empty; no `[missing …]` placeholders

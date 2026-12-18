@@ -94,13 +94,19 @@ godot --headless --path . --export-release "Windows Desktop" build/windows/VNPor
 | `build/macos/VNPortKitDemo.zip` | 67.8 MB | `VN Port Kit Demo.app`, universal (`x86_64 arm64`), ad-hoc signed (`Identifier=dev.vnportkit.demo`) |
 | `build/windows/VNPortKitDemo.exe` | 116.1 MB | PE32+ x86-64 GUI executable with embedded PCK |
 
-Exported macOS app smoke test:
+Exported macOS app smoke test (plays the demo headlessly inside the exported
+build — exercising compiled scripts, text tables, manifest assets, overrides and
+the plugin registry):
 
 ```bash
 unzip -q build/macos/VNPortKitDemo.zip -d build/macos/app
-"build/macos/app/VN Port Kit Demo.app/Contents/MacOS/VN Port Kit Demo" --headless --quit-after 90
-# exit code 0, 0 ERROR/WARNING lines
+"build/macos/app/VN Port Kit Demo.app/Contents/MacOS/VN Port Kit Demo" --headless -- --smoke
+# VNKit smoke test: OK (frames=110, lines=18)   exit code 0, 0 ERROR/WARNING lines
 ```
+
+The same smoke mode works from the editor binary:
+`godot --headless --path . -- --smoke`. In exported builds, user arguments must
+follow `--`.
 
 Both presets include `*.vns` and `*.json` and exclude `tests/`, `docs/`,
 `tools/`, `build/`, `scripts/`. The Windows executable was cross-exported on

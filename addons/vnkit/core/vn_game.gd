@@ -63,4 +63,13 @@ func _exit_tree() -> void:
 
 
 func _on_quit_requested() -> void:
+	_quit_gracefully.call_deferred()
+
+
+## Stops audio and lets the audio server release playbacks before quitting.
+func _quit_gracefully() -> void:
+	if ctx != null and ctx.audio != null:
+		ctx.audio.stop_all()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.1).timeout
 	get_tree().quit()
