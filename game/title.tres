@@ -1,0 +1,43 @@
+[gd_resource type="Resource" script_class="VNConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://addons/vnkit/core/vn_config.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "星降るアトリエ"
+subtitle = "별이 내리는 아틀리에"
+version = "1.0.0"
+base_resolution = Vector2i(1280, 720)
+locales = PackedStringArray("ja", "ko", "en")
+default_locale = "ja"
+default_script = "main"
+start_label = "start"
+data_root = "res://game/data"
+asset_root = "res://game/assets"
+title_background = "title_bg"
+title_logo = ""
+characters = {
+"mio": {
+"color": "#ff9ec4",
+"en": "Mio",
+"ja": "ミオ",
+"ko": "미오"
+},
+"shiori": {
+"color": "#b7a6ff",
+"en": "Shiori",
+"ja": "栞",
+"ko": "시오리"
+}
+}
+default_vars = {}
+ui_overrides = {
+"component:textbox": "res://game/ui/textbox_view.tscn",
+"screen:title": "res://game/ui/title_screen.tscn"
+}
+plugins_script = "res://game/gameplay/game_plugins.gd"
+text_speed_cps = 45.0
+auto_delay_sec = 1.4
+save_slots = 12
+enable_devtools = true
+extra = {}

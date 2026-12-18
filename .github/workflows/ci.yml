@@ -1,0 +1,139 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: "4.7.2-stable"
+
+jobs:
+  gdscript-tests:
+    name: GDScript tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk unzip
+          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip -d "$HOME/godot"
+          mv "$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64" "$HOME/godot/godot"
+          chmod +x "$HOME/godot/godot"
+          echo "$HOME/godot" >> "$GITHUB_PATH"
+
+      - name: Install Godot (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_macos.universal.zip"
+          unzip -q godot.zip -d "$HOME/godot"
+          mv "$HOME/godot/Godot.app/Contents/MacOS/Godot" "$HOME/godot/godot"
+          chmod +x "$HOME/godot/godot"
+          echo "$HOME/godot" >> "$GITHUB_PATH"
+
+      - name: Install Godot (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_win64.exe.zip"
+          unzip -q godot.zip -d "$HOME/godot"
+          mv "$HOME/godot/Godot_v${GODOT_VERSION}_win64.exe" "$HOME/godot/godot.exe"
+          echo "$HOME/godot" >> "$GITHUB_PATH"
+
+      - name: Import project
+        run: godot --headless --path . --import
+
+      - name: Run GDScript test suite
+        run: godot --headless --path . --script res://tests/run_tests.gd
+
+  python-tests:
+    name: Python tooling tests & demo freshness
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install tooling
+        run: uv sync --project tools
+
+      - name: Run pytest
+        run: uv run --project tools pytest
+
+      - name: Verify demo data is up to date with its source
+        run: uv run --project tools python tools/build_demo.py --check
+
+      - name: Validate committed IR scripts
+        run: uv run --project tools vnkit validate-ir game/data/scripts
+
+  export:
+    name: Export macOS & Windows builds
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot export templates
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Application Support/Godot/export_templates/4.7.2.stable
+          key: godot-export-templates-4.7.2-stable
+
+      - name: Install Godot and export templates
+        run: |
+          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_macos.universal.zip"
+          unzip -q godot.zip -d "$HOME/godot"
+          mv "$HOME/godot/Godot.app/Contents/MacOS/Godot" "$HOME/godot/godot"
+          chmod +x "$HOME/godot/godot"
+          echo "$HOME/godot" >> "$GITHUB_PATH"
+          TEMPLATE_DIR="$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
+          if [ ! -f "$TEMPLATE_DIR/macos.zip" ]; then
+            curl -sSL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+            rm -rf "$HOME/godot_templates"
+            mkdir -p "$HOME/godot_templates" "$TEMPLATE_DIR"
+            unzip -q templates.tpz -d "$HOME/godot_templates"
+            cp -R "$HOME/godot_templates/templates/." "$TEMPLATE_DIR/"
+          fi
+
+      - name: Import project
+        run: godot --headless --path . --import
+
+      - name: Export macOS (universal)
+        run: |
+          mkdir -p build/macos build/windows
+          godot --headless --path . --export-release "macOS" build/macos/VNPortKitDemo.zip
+
+      - name: Export Windows (x64)
+        run: godot --headless --path . --export-release "Windows Desktop" build/windows/VNPortKitDemo.exe
+
+      - name: Smoke-test the exported macOS app
+        run: |
+          rm -rf build/macos/app
+          unzip -q build/macos/VNPortKitDemo.zip -d build/macos/app
+          APP="$(find build/macos/app -maxdepth 1 -name '*.app' | head -1)"
+          lipo -info "$APP/Contents/MacOS/"*
+          "$APP/Contents/MacOS/"* --headless --quit-after 60
+
+      - name: Upload macOS build
+        uses: actions/upload-artifact@v4
+        with:
+          name: vn-port-kit-demo-macos
+          path: build/macos/VNPortKitDemo.zip
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: vn-port-kit-demo-windows
+          path: build/windows/VNPortKitDemo.exe

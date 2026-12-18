@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://byquin4ty35lj"
+
+[deps]
+
+files=["res://tools/demo_source/translations.ja.translation", "res://tools/demo_source/translations.ko.translation", "res://tools/demo_source/translations.en.translation", "res://tools/demo_source/translations.note.translation"]
+
+source_file="res://tools/demo_source/translations.csv"
+dest_files=["res://tools/demo_source/translations.ja.translation", "res://tools/demo_source/translations.ko.translation", "res://tools/demo_source/translations.en.translation", "res://tools/demo_source/translations.note.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

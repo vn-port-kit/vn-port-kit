@@ -1,0 +1,36 @@
+MIT License
+
+Copyright (c) 2026 VN Port Kit contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+Demo title "星降るアトリエ" (Atelier of Falling Stars):
+
+- Demo illustrations in `tools/demo_art/raw/` and processed assets in
+  `game/assets/{ui,bg,cg,chars}/` were generated for this repository with an AI
+  image model and are released under the same MIT license (CC0-style dedication
+  intended; no third-party art was used).
+- Demo music, sound effect and voice assets in `game/assets/audio/` were
+  synthesised for this repository by `tools/demo_art/gen_audio.py` (voice line
+  rendered with the macOS `say` voice "Kyoko") and are released under the same
+  license.
+- Fonts are not bundled: the default UI uses `SystemFont` chains that resolve to
+  fonts already installed on macOS, Windows and Linux.

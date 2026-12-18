@@ -1,0 +1,13 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ogg binary
+*.wav binary
+*.ogv binary
+*.xp3 binary
+*.ttf binary
+*.otf binary
+*.aiff binary
+*.uid text eol=lf
+*.import text eol=lf

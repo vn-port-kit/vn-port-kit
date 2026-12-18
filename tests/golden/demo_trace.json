@@ -1,0 +1,376 @@
+[
+  {
+    "screen": "adv",
+    "type": "screen"
+  },
+  {
+    "label": "start",
+    "script": "main",
+    "type": "script_started"
+  },
+  {
+    "slot": 0,
+    "type": "saved"
+  },
+  {
+    "text": "ch_01",
+    "title": "第一章　星の落ちる夜",
+    "type": "chapter"
+  },
+  {
+    "dur": 0.7,
+    "id": "bg_atelier_night",
+    "trans": "fade",
+    "type": "bg"
+  },
+  {
+    "id": "bgm_starlight",
+    "loop": true,
+    "type": "bgm"
+  },
+  {
+    "dur": 0.7,
+    "kind": "fade_in",
+    "type": "transition"
+  },
+  {
+    "locale": "ja",
+    "plain": "夜の帳が下りた街はずれ。古びたアトリエの窓に、まだ明かりが灯っている。",
+    "speaker": "",
+    "text": "t_0001",
+    "type": "say",
+    "voice": "",
+    "was_read": false
+  },
+  {
+    "char": "mio",
+    "dur": 0.35,
+    "flip": false,
+    "layer": 1,
+    "pos": "center",
+    "pose": "smile",
+    "trans": "fade",
+    "type": "char_show"
+  },
+  {
+    "id": "v_mio_01",
+    "type": "voice"
+  },
+  {
+    "locale": "ja",
+    "plain": "「やっと来たね、はる！ 今夜は星がよく降るよ」",
+    "speaker": "mio",
+    "text": "t_0002",
+    "type": "say",
+    "voice": "v_mio_01",
+    "was_read": false
+  },
+  {
+    "char": "mio",
+    "dur": 0.18,
+    "flip": false,
+    "layer": 1,
+    "pos": "center",
+    "pose": "surprised",
+    "trans": "fade",
+    "type": "char_show"
+  },
+  {
+    "locale": "ja",
+    "plain": "「見て、あの流れ星——！」",
+    "speaker": "mio",
+    "text": "t_0003",
+    "type": "say",
+    "voice": "",
+    "was_read": false
+  },
+  {
+    "id": "se_shooting_star",
+    "type": "se"
+  },
+  {
+    "locale": "ja",
+    "plain": "夜空を横切る一筋の光。ガラス越しに、星のかけらが机へ落ちた。",
+    "speaker": "",
+    "text": "t_0004",
+    "type": "say",
+    "voice": "",
+    "was_read": false
+  },
+  {
+    "char": "shiori",
+    "dur": 0.35,
+    "flip": false,
+    "layer": 2,
+    "pos": "right",
+    "pose": "calm",
+    "trans": "fade",
+    "type": "char_show"
+  },
+  {
+    "locale": "ja",
+    "plain": "「相変わらず、落ち着きのない夜ね」",
+    "speaker": "shiori",
+    "text": "t_0005",
+    "type": "say",
+    "voice": "",
+    "was_read": false
+  },
+  {
+    "locale": "ja",
+    "plain": "「栞先輩！ ちょうどいいところに。今から『星の調合』をしようと思ってたんだ」",
+    "speaker": "mio",
+    "text": "t_0006",
+    "type": "say",
+    "voice": "",
+    "was_read": false
+  },
+  {
+    "locale": "ja",
+    "plain": "「はる、あなたも手伝うの？」",
+    "speaker": "shiori",
+    "text": "t_0007",
+    "type": "say",
+    "voice": "",
+    "was_read": false
+  },
+  {
+    "slot": 0,
+    "type": "saved"
+  },
+  {
+    "options": [
+      {
+        "index": 0,
+        "plain": "「もちろん、手伝うよ」",
+        "target": "opt_help",
+        "text": "t_0008"
+      },
+      {
+        "index": 1,
+        "plain": "「まずはやり方を見せて」",
+        "target": "opt_watch",
+        "text": "t_0009"
+      }
+    ],
+    "prompt": "",
+    "type": "choices"
+  },
+  {
+    "index": 0,
+    "target": "opt_help",
+    "type": "choice_resolved"
+  },
+  {
+    "locale": "ja",
+    "plain": "「ありがとう！ それじゃあ、一緒にやろう」",
+    "speaker": "mio",
+    "text": "t_0010",
+    "type": "say",
+    "voice": "",
+    "was_read": false
+  },
+  {
+    "slot": 0,
+    "type": "saved"
+  },
+  {
+    "text": "ch_02",
+    "title": "第二章　星の調合",
+    "type": "chapter"
+  },
+  {
+    "char": "mio",
+    "dur": 0.22,
+    "flip": false,
+    "layer": 1,
+    "pos": "center",
+    "pose": "smile",
+    "trans": "fade",
+    "type": "char_show"
+  },
+  {
+    "locale": "ja",
+    "plain": "「このお鍋に、星のかけらを入れるんだよ。どの材料を使う？」",
+    "speaker": "mio",
+    "text": "t_0012",
+    "type": "say",
+    "voice": "",
+    "was_read": false
+  },
+  {
+    "args": {
+      "fallback": 1.0,
+      "options": "t_brew_star,t_brew_moon,t_brew_drop",
+      "prompt": "t_brew_prompt",
+      "scores": "2,1,0",
+      "title": "t_brew_title"
+    },
+    "id": "star_brew",
+    "type": "plugin_requested",
+    "var": "brew_score"
+  },
+  {
+    "id": "star_brew",
+    "result": 1,
+    "type": "plugin_completed"
+  },
+  {
+    "locale": "ja",
+    "plain": "「うーん、ちょっと濁っちゃったけど……まあ、いっか！」",
+    "speaker": "mio",
+    "text": "t_0014",
+    "type": "say",
+    "voice": "",
+    "was_read": false
+  },
+  {
+    "locale": "ja",
+    "plain": "「……悪くない出来ね」",
+    "speaker": "shiori",
+    "text": "t_0015",
+    "type": "say",
+    "voice": "",
+    "was_read": false
+  },
+  {
+    "char": "shiori",
+    "dur": 0.25,
+    "trans": "fade",
+    "type": "char_hide"
+  },
+  {
+    "locale": "ja",
+    "plain": "小さな雫が、星の光を吸い込んでいく。",
+    "speaker": "",
+    "text": "t_0018",
+    "type": "say",
+    "voice": "",
+    "was_read": false
+  },
+  {
+    "dur": 0.8,
+    "id": "cg_ending",
+    "trans": "fade",
+    "type": "cg_show"
+  },
+  {
+    "type": "chars_hide_all"
+  },
+  {
+    "locale": "ja",
+    "plain": "机の上の雫が、静かにまたたきはじめた。",
+    "speaker": "",
+    "text": "t_0016",
+    "type": "say",
+    "voice": "",
+    "was_read": false
+  },
+  {
+    "locale": "ja",
+    "plain": "「また明日も来てね、はる！ 約束だよ」",
+    "speaker": "mio",
+    "text": "t_0017",
+    "type": "say",
+    "voice": "",
+    "was_read": false
+  },
+  {
+    "script": "epilogue",
+    "type": "script_switched"
+  },
+  {
+    "slot": 0,
+    "type": "saved"
+  },
+  {
+    "text": "ch_03",
+    "title": "エピローグ　朝の光",
+    "type": "chapter"
+  },
+  {
+    "dur": 0.6,
+    "trans": "fade",
+    "type": "cg_hide"
+  },
+  {
+    "dur": 0.9,
+    "id": "bg_atelier_morning",
+    "trans": "fade",
+    "type": "bg"
+  },
+  {
+    "id": "bgm_morning",
+    "loop": true,
+    "type": "bgm"
+  },
+  {
+    "dur": 0.7,
+    "kind": "fade_in",
+    "type": "transition"
+  },
+  {
+    "locale": "ja",
+    "plain": "翌朝——。アトリエの窓から、やわらかな朝の光が差し込んでいた。",
+    "speaker": "",
+    "text": "t_0019",
+    "type": "say",
+    "voice": "",
+    "was_read": false
+  },
+  {
+    "locale": "ja",
+    "plain": "昨夜の雫は、ほんのり曇ったまま朝の光を浴びている。",
+    "speaker": "",
+    "text": "t_0021",
+    "type": "say",
+    "voice": "",
+    "was_read": false
+  },
+  {
+    "char": "mio",
+    "dur": 0.35,
+    "flip": false,
+    "layer": 1,
+    "pos": "center",
+    "pose": "smile",
+    "trans": "fade",
+    "type": "char_show"
+  },
+  {
+    "locale": "ja",
+    "plain": "「おはよう、はる！ 今日も星を集めにいこう！」",
+    "speaker": "mio",
+    "text": "t_0022",
+    "type": "say",
+    "voice": "",
+    "was_read": false
+  },
+  {
+    "dur": 0.7,
+    "kind": "fade_out",
+    "type": "transition"
+  },
+  {
+    "locale": "ja",
+    "plain": "―― 星降るアトリエ ・ おわり ――",
+    "speaker": "",
+    "text": "t_0023",
+    "type": "say",
+    "voice": "",
+    "was_read": false
+  },
+  {
+    "id": "",
+    "loop": false,
+    "type": "bgm"
+  },
+  {
+    "screen": "title",
+    "type": "screen"
+  },
+  {
+    "script": "epilogue",
+    "type": "script_finished"
+  }
+]

@@ -1,0 +1,272 @@
+{
+  "ir_version": 1,
+  "script_id": "main",
+  "source": "main.ks",
+  "instructions": [
+    {
+      "op": "label",
+      "name": "start"
+    },
+    {
+      "op": "chapter",
+      "text": "ch_01"
+    },
+    {
+      "op": "bg",
+      "id": "bg_atelier_night",
+      "trans": "fade",
+      "dur": 0.7
+    },
+    {
+      "op": "bgm",
+      "id": "bgm_starlight",
+      "loop": true,
+      "fade": 1.4,
+      "vol": 0.9
+    },
+    {
+      "op": "transition",
+      "kind": "fade_in",
+      "dur": 0.7
+    },
+    {
+      "op": "say",
+      "speaker": "",
+      "text": "t_0001"
+    },
+    {
+      "op": "char_show",
+      "char": "mio",
+      "pose": "smile",
+      "pos": "center",
+      "layer": 1,
+      "flip": false,
+      "trans": "fade",
+      "dur": 0.35
+    },
+    {
+      "op": "say",
+      "speaker": "mio",
+      "text": "t_0002",
+      "voice": "v_mio_01"
+    },
+    {
+      "op": "char_show",
+      "char": "mio",
+      "pose": "surprised",
+      "pos": "center",
+      "layer": 1,
+      "flip": false,
+      "trans": "fade",
+      "dur": 0.18
+    },
+    {
+      "op": "say",
+      "speaker": "mio",
+      "text": "t_0003"
+    },
+    {
+      "op": "se",
+      "id": "se_shooting_star",
+      "vol": 1.0
+    },
+    {
+      "op": "say",
+      "speaker": "",
+      "text": "t_0004"
+    },
+    {
+      "op": "char_show",
+      "char": "shiori",
+      "pose": "calm",
+      "pos": "right",
+      "layer": 2,
+      "flip": false,
+      "trans": "fade",
+      "dur": 0.35
+    },
+    {
+      "op": "say",
+      "speaker": "shiori",
+      "text": "t_0005"
+    },
+    {
+      "op": "say",
+      "speaker": "mio",
+      "text": "t_0006"
+    },
+    {
+      "op": "say",
+      "speaker": "shiori",
+      "text": "t_0007"
+    },
+    {
+      "op": "choice",
+      "options": [
+        {
+          "text": "t_0008",
+          "target": "opt_help"
+        },
+        {
+          "text": "t_0009",
+          "target": "opt_watch"
+        }
+      ]
+    },
+    {
+      "op": "label",
+      "name": "opt_help"
+    },
+    {
+      "op": "say",
+      "speaker": "mio",
+      "text": "t_0010"
+    },
+    {
+      "op": "set",
+      "var": "mood",
+      "operator": "+=",
+      "value": 1
+    },
+    {
+      "op": "jump",
+      "target": "brew"
+    },
+    {
+      "op": "label",
+      "name": "opt_watch"
+    },
+    {
+      "op": "say",
+      "speaker": "shiori",
+      "text": "t_0011"
+    },
+    {
+      "op": "jump",
+      "target": "brew"
+    },
+    {
+      "op": "label",
+      "name": "brew"
+    },
+    {
+      "op": "chapter",
+      "text": "ch_02"
+    },
+    {
+      "op": "char_show",
+      "char": "mio",
+      "pose": "smile",
+      "pos": "center",
+      "layer": 1,
+      "flip": false,
+      "trans": "fade",
+      "dur": 0.22
+    },
+    {
+      "op": "say",
+      "speaker": "mio",
+      "text": "t_0012"
+    },
+    {
+      "op": "plugin",
+      "id": "star_brew",
+      "var": "brew_score",
+      "args": {
+        "title": "t_brew_title",
+        "prompt": "t_brew_prompt",
+        "options": "t_brew_star,t_brew_moon,t_brew_drop",
+        "scores": "2,1,0",
+        "fallback": 1
+      }
+    },
+    {
+      "op": "if",
+      "cond": "!(brew_score >= 2)",
+      "target": "__else_1"
+    },
+    {
+      "op": "say",
+      "speaker": "mio",
+      "text": "t_0013"
+    },
+    {
+      "op": "set",
+      "var": "brew_ok",
+      "operator": "=",
+      "value": true
+    },
+    {
+      "op": "jump",
+      "target": "__endif_2"
+    },
+    {
+      "op": "label",
+      "name": "__else_1"
+    },
+    {
+      "op": "say",
+      "speaker": "mio",
+      "text": "t_0014"
+    },
+    {
+      "op": "label",
+      "name": "__endif_2"
+    },
+    {
+      "op": "say",
+      "speaker": "shiori",
+      "text": "t_0015"
+    },
+    {
+      "op": "char_hide",
+      "char": "shiori",
+      "trans": "fade",
+      "dur": 0.25
+    },
+    {
+      "op": "call",
+      "target": "starlight"
+    },
+    {
+      "op": "cg_show",
+      "id": "cg_ending",
+      "trans": "fade",
+      "dur": 0.8
+    },
+    {
+      "op": "char_hide_all"
+    },
+    {
+      "op": "say",
+      "speaker": "",
+      "text": "t_0016"
+    },
+    {
+      "op": "say",
+      "speaker": "mio",
+      "text": "t_0017"
+    },
+    {
+      "op": "jump",
+      "target": "start",
+      "script": "epilogue"
+    },
+    {
+      "op": "label",
+      "name": "starlight"
+    },
+    {
+      "op": "say",
+      "speaker": "",
+      "text": "t_0018"
+    },
+    {
+      "op": "wait",
+      "sec": 0.35
+    },
+    {
+      "op": "ret"
+    }
+  ]
+}

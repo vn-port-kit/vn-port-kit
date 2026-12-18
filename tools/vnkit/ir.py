@@ -1,0 +1,152 @@
+"""Helpers for writing and validating VN Port Kit IR v1 documents (`.vns`).
+
+The instruction set mirrors `addons/vnkit/core/vn_ir.gd`; keep both in sync when
+the IR changes. See `docs/IR_SPEC.md` for field-level documentation.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any, Iterable
+
+IR_VERSION = 1
+
+OPS: tuple[str, ...] = (
+    "nop", "label", "jump", "call", "ret", "if", "set", "choice",
+    "say", "text_clear", "wait", "chapter", "plugin", "end",
+    "bg", "char_show", "char_hide", "char_hide_all", "cg_show", "cg_hide",
+    "fx", "transition", "movie",
+    "bgm", "bgm_stop", "se",
+)
+
+REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
+    "nop": (),
+    "label": ("name",),
+    "jump": ("target",),
+    "call": ("target",),
+    "ret": (),
+    "if": ("cond", "target"),
+    "set": ("var", "operator", "value"),
+    "choice": ("options",),
+    "say": ("text",),
+    "text_clear": (),
+    "wait": ("sec",),
+    "chapter": ("text",),
+    "plugin": ("id",),
+    "end": (),
+    "bg": ("id",),
+    "char_show": ("char", "pose", "pos"),
+    "char_hide": ("char",),
+    "char_hide_all": (),
+    "cg_show": ("id",),
+    "cg_hide": (),
+    "fx": ("name",),
+    "transition": ("kind",),
+    "movie": ("id",),
+    "bgm": ("id",),
+    "bgm_stop": (),
+    "se": ("id",),
+}
+
+SET_OPERATORS: tuple[str, ...] = ("=", "+=", "-=")
+
+_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
+
+
+def instruction(op: str, **fields: Any) -> dict[str, Any]:
+    """Builds an instruction dictionary with `op` set."""
+    return {"op": op, **fields}
+
+
+def document(script_id: str, instructions: Iterable[dict[str, Any]], source: str = "") -> dict[str, Any]:
+    """Wraps instructions in a complete `.vns` document."""
+    return {
+        "ir_version": IR_VERSION,
+        "script_id": script_id,
+        "source": source,
+        "instructions": list(instructions),
+    }
+
+
+def write_script(path: Path, script_id: str, instructions: Iterable[dict[str, Any]], source: str = "") -> None:
+    """Writes a `.vns` document as pretty-printed UTF-8 JSON."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    doc = document(script_id, instructions, source)
+    path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def load_script(path: Path) -> dict[str, Any]:
+    """Loads a `.vns` document."""
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def validate_document(doc: Any) -> list[str]:
+    """Validates a `.vns` document and returns a list of human-readable errors."""
+    errors: list[str] = []
+    if not isinstance(doc, dict):
+        return ["script root must be a JSON object"]
+    if doc.get("ir_version") != IR_VERSION:
+        errors.append(f"unsupported ir_version: {doc.get('ir_version')!r} (expected {IR_VERSION})")
+    instructions = doc.get("instructions")
+    if not isinstance(instructions, list):
+        return errors + ["'instructions' must be an array"]
+
+    labels: set[str] = set()
+    for i, ins in enumerate(instructions):
+        if not isinstance(ins, dict):
+            errors.append(f"instruction {i}: expected an object")
+            continue
+        op = ins.get("op")
+        if op not in REQUIRED_FIELDS:
+            errors.append(f"instruction {i}: unknown op {op!r}")
+            continue
+        for field in REQUIRED_FIELDS[op]:
+            if field not in ins:
+                errors.append(f"instruction {i} ({op}): missing required field '{field}'")
+        if op == "label":
+            name = ins.get("name")
+            if not name:
+                errors.append(f"instruction {i}: label name must not be empty")
+            elif name in labels:
+                errors.append(f"instruction {i}: duplicate label '{name}'")
+            else:
+                labels.add(name)
+        if op == "set" and ins.get("operator") not in SET_OPERATORS:
+            errors.append(f"instruction {i} (set): invalid operator {ins.get('operator')!r}")
+        if op == "choice":
+            options = ins.get("options")
+            if not isinstance(options, list) or not options:
+                errors.append(f"instruction {i} (choice): 'options' must be a non-empty array")
+            else:
+                for oi, opt in enumerate(options):
+                    if not isinstance(opt, dict) or "text" not in opt or "target" not in opt:
+                        errors.append(f"instruction {i} (choice): option {oi} needs 'text' and 'target'")
+        if op == "wait":
+            sec = ins.get("sec")
+            if not isinstance(sec, (int, float)) or isinstance(sec, bool) or sec < 0:
+                errors.append(f"instruction {i} (wait): 'sec' must be a non-negative number")
+        if op == "char_show":
+            pos = ins.get("pos")
+            if not isinstance(pos, (str, int, float)):
+                errors.append(f"instruction {i} (char_show): 'pos' must be a name or a number")
+
+    # Target checks (labels are collected in the first pass above, so do a second pass).
+    for i, ins in enumerate(instructions):
+        if not isinstance(ins, dict):
+            continue
+        op = ins.get("op")
+        if op in ("jump", "call", "if"):
+            if op == "jump" and ins.get("script") and ins.get("script") != doc.get("script_id"):
+                continue
+            target = ins.get("target")
+            if isinstance(target, str) and target and target not in labels:
+                errors.append(f"instruction {i} ({op}): unknown label '{target}'")
+        if op == "choice" and isinstance(ins.get("options"), list):
+            for oi, opt in enumerate(ins["options"]):
+                if isinstance(opt, dict):
+                    target = opt.get("target")
+                    if isinstance(target, str) and target and target not in labels:
+                        errors.append(f"instruction {i} (choice): option {oi} targets unknown label '{target}'")
+    return errors

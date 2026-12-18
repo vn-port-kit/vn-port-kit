@@ -1,0 +1,21 @@
+# Godot 4
+.godot/
+*.translation
+
+# Build outputs
+build/
+
+# Python tooling
+__pycache__/
+*.py[cod]
+.pytest_cache/
+tools/.venv/
+*.egg-info/
+.ruff_cache/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
