@@ -82,7 +82,26 @@ def _resolve_uid_scene(root: Path, uid: str) -> Path | None:
     return None
 
 
-def _read_main_scene(project_godot: Path) -> str:
+def _parse_godot_string_value(val: str) -> str:
+    stripped = val.strip()
+    if stripped.startswith('"'):
+        out: list[str] = []
+        escaped = False
+        for ch in stripped[1:]:
+            if escaped:
+                out.append(ch)
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                return "".join(out)
+            else:
+                out.append(ch)
+        return "".join(out)
+    return stripped.partition(";")[0].strip()
+
+
+def _read_application_setting(project_godot: Path, setting_key: str) -> str:
     section = ""
     for raw in project_godot.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
@@ -92,12 +111,13 @@ def _read_main_scene(project_godot: Path) -> str:
         if section != "[application]":
             continue
         key, sep, val = line.partition("=")
-        if sep and key.strip() == "run/main_scene":
-            cleaned = val.partition(";")[0].strip()
-            if len(cleaned) >= 2 and cleaned[0] == '"' and cleaned[-1] == '"':
-                return cleaned[1:-1]
-            return cleaned
+        if sep and key.strip() == setting_key:
+            return _parse_godot_string_value(val)
     return ""
+
+
+def _read_main_scene(project_godot: Path) -> str:
+    return _read_application_setting(project_godot, "run/main_scene")
 
 
 def _iter_manifest_res_paths(node: Any, prefix: str = "") -> list[tuple[str, str]]:
@@ -191,6 +211,14 @@ def check_project(
     scene_path = _resolve_uid_scene(root, main_scene) if main_scene.startswith("uid://") else _res_path(root, main_scene)
     if scene_path is None or not scene_path.is_file() or scene_path.suffix.lower() not in (".tscn", ".scn"):
         errors.append(f"project.godot: run/main_scene must point to an existing scene (got {main_scene!r})")
+
+    app_name = _read_application_setting(project_file, "config/name")
+    if app_name and not app_name.isascii():
+        warnings.append(
+            f"project.godot: config/name {app_name!r} contains non-ASCII characters "
+            "(Godot derives macOS bundle/executable/.pck names from config/name, which can break APFS codesign seals; "
+            "use an ASCII config/name and localize the window title at runtime via get_window().title)"
+        )
 
     warnings.extend(_check_export_presets(root))
 

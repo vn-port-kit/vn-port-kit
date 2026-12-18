@@ -51,6 +51,7 @@ High autonomy works best when paired with fast, objective verification:
   references, duplicate-key-free JSON under `game/data/`, neutral markup syntax
   and locale completeness under `game/data/text/`, and optional `manifest.json`
   asset existence.
-- **Standalone exports (`scripts/export.sh`)**: produces macOS universal `.zip`
-  and Windows x64 `.exe` packages and smoke-tests the exported macOS app in
+- **Standalone exports (`scripts/export.sh`)**: produces uncompressed macOS
+  universal `.app` bundles and Windows x64 `.exe` packages, verifies
+  `codesign --verify --deep --strict`, and smoke-tests the exported macOS app in
   isolation.

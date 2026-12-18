@@ -26,7 +26,7 @@ Instead of forcing every visual novel or dating sim through a rigid opcode VM or
 - **Non-intrusive verification & GPU capture harness (`PortKit` + `scripts/`):**
   - `scripts/check_godot.py` catches Godot `SCRIPT ERROR:` / `ERROR:` even when `--headless` exits 0.
   - `PortKit` isolates storage during `--smoke`, calls `port_smoke(runner)` on `game/main.tscn`, and captures real OpenGL3 GPU PNG screenshots via `./scripts/capture.sh`.
-  - `./scripts/export.sh` builds standalone macOS universal `.zip` and Windows x64 `.exe` packages and smoke-tests the exported macOS app in isolation.
+  - `./scripts/export.sh` builds standalone macOS universal `.app` bundles and Windows x64 `.exe` packages, verifies `codesign --verify --deep --strict`, and smoke-tests the exported macOS app in isolation.
 - **Zero-dependency Python helper CLI (`tools/vnkit/`):**
   - `vnkit check` (project sanity, duplicate-key-free JSON, locale completeness, markup validation, optional manifest check)
   - `vnkit text export-csv` / `import-csv` (translation CSV workbench)

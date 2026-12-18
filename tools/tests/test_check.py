@@ -159,3 +159,22 @@ def test_check_warns_on_non_ascii_macos_export_and_suspicious_chars_and_ui_error
     assert any("U+FFFD" in w for w in report.warnings)
     assert any("dimension mismatch" in e for e in report.errors)
     assert report.stats["ui_pairs"] == 1
+
+
+def test_check_warns_on_non_ascii_project_config_name(tmp_path):
+    _scaffold_project(tmp_path)
+    (tmp_path / "project.godot").write_text(
+        '[application]\nconfig/name="ぎゃるちぇん / Gal Change"\nrun/main_scene="res://game/main.tscn"\n',
+        encoding="utf-8",
+    )
+    report = check.check_project(tmp_path)
+    assert report.ok
+    assert any("config/name" in w and "get_window().title" in w for w in report.warnings)
+
+    (tmp_path / "project.godot").write_text(
+        '[application]\nconfig/name="Gal Change"\nrun/main_scene="res://game/main.tscn"\n',
+        encoding="utf-8",
+    )
+    clean = check.check_project(tmp_path)
+    assert clean.ok
+    assert not clean.warnings

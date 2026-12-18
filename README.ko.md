@@ -26,7 +26,7 @@
 - **비침투적 검증 · GPU 캡처 · 빌드 하네스 (`PortKit` + `scripts/`):**
   - `scripts/check_godot.py`: Godot `--headless`가 `SCRIPT ERROR:`를 내고도 exit 0으로 끝나는 문제를 차단.
   - `PortKit`: `--smoke` 실행 시 임시 `user://`로 저장을 격리하고 `game/main.tscn`의 `port_smoke(runner)`를 실행. `./scripts/capture.sh`로 실제 OpenGL3 GPU 스크린샷 PNG를 캡처.
-  - `./scripts/export.sh`: macOS universal `.zip`과 Windows x64 `.exe` 독립 실행 파일을 빌드하고 macOS에서는 빌드된 앱을 격리 스모크 테스트.
+  - `./scripts/export.sh`: macOS universal `.app` 번들과 Windows x64 `.exe` 독립 실행 파일을 빌드하고, macOS에서는 `codesign --verify --deep --strict` 서명 검증과 격리 스모크 테스트를 수행.
 - **표준 라이브러리 기반 Python 보조 CLI (`tools/vnkit/`):**
   - `vnkit check` (프로젝트 구조, 중복 JSON 키, 다국어 누락·마크업 검사, 선택적 매니페스트 검증)
   - `vnkit text export-csv` / `import-csv` (번역용 CSV 워크벤치)

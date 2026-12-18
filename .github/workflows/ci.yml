@@ -120,20 +120,22 @@ jobs:
           fi
 
       - name: Export and smoke-test via scripts/export.sh
+        env:
+          PORT_STRICT_EXPORT: "1"
         run: ./scripts/export.sh
 
-      - name: Verify macOS universal binary
+      - name: Verify macOS universal binary & codesign
         run: |
-          rm -rf build/macos/app
-          unzip -q build/macos/VNPortKit.zip -d build/macos/app
-          APP="$(find build/macos/app -maxdepth 1 -name '*.app' | head -1)"
+          APP="build/macos/VNPortKit.app"
+          test -d "$APP"
+          codesign --verify --deep --strict "$APP"
           lipo -info "$APP/Contents/MacOS/"*
 
       - name: Upload macOS build
         uses: actions/upload-artifact@v7
         with:
           name: vn-port-kit-macos
-          path: build/macos/VNPortKit.zip
+          path: build/macos/
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v7

@@ -53,7 +53,7 @@ if presets.is_file():
     if section.startswith("[preset.") and not section.endswith(".options]") and name == "macOS" and path:
         print(path)
         sys.exit(0)
-print("build/macos/VNPortKit.zip")
+print("build/macos/VNPortKit.app")
 PY
 }
 
@@ -99,8 +99,12 @@ if [[ "$USE_EXPORTED" == 1 ]]; then
     exit 1
   fi
   MAC_EXPORT="$(resolve_macos_export)"
-  if [[ ! -e "$MAC_EXPORT" && "$MAC_EXPORT" == *.zip && -d "${MAC_EXPORT%.zip}.app" ]]; then
-    MAC_EXPORT="${MAC_EXPORT%.zip}.app"
+  if [[ ! -e "$MAC_EXPORT" ]]; then
+    if [[ "$MAC_EXPORT" == *.app && -s "${MAC_EXPORT%.app}.zip" ]]; then
+      MAC_EXPORT="${MAC_EXPORT%.app}.zip"
+    elif [[ "$MAC_EXPORT" == *.zip && -d "${MAC_EXPORT%.zip}.app" ]]; then
+      MAC_EXPORT="${MAC_EXPORT%.zip}.app"
+    fi
   fi
   if [[ ! -d "$MAC_EXPORT" && ! -s "$MAC_EXPORT" ]]; then
     echo "error: exported macOS build not found: $MAC_EXPORT" >&2

@@ -102,6 +102,12 @@ Use whichever primitives fit the title; skip, wrap, or adapt any piece freely.
    ratio) and `export_presets.cfg` (bundle id, product name, output paths,
    `include_filter` for any custom data extensions; set
    `binary_format/embed_pck=false` on Windows for >1.5 GB full-voice ports).
+   Keep `project.godot` `config/name`, macOS `export_path` (uncompressed
+   `build/macos/<Title>.app` by default), and `bundle_identifier` strictly
+   **ASCII** — Godot derives macOS bundle, executable, and `.pck` filenames from
+   `config/name`, and non-ASCII names break APFS NFD/NFC `codesign` seals
+   (`a sealed resource is missing or invalid`). Display localized/original titles
+   at runtime via `get_window().title`.
 3. **Write a deterministic converter (`tools/build_<title>.py`)** and get a
    playable vertical slice early, then scale to full content. Keep text IDs
    stable across rebuilds and keep all story/UI text in `game/data/text/<locale>.json`
@@ -153,7 +159,7 @@ uv run --project tools vnkit text import-csv build/translations.csv --data game/
 # Standard unencrypted XP3 archive helper (optional)
 uv run --project tools vnkit extract-xp3 original/data.xp3 build/extracted
 
-# Standalone macOS + Windows export (auto-smoke-tests macOS export on macOS hosts)
+# Standalone macOS (.app) + Windows export (verifies codesign & smoke-tests macOS export on macOS hosts)
 ./scripts/export.sh
 ```
 
@@ -166,10 +172,10 @@ Before declaring a port complete:
 - `./scripts/capture.sh` captures real rendered PNGs of every distinctive screen,
   menu, dialog state and translated language; **visually inspect every PNG** for
   clipping, font/ruby legibility, sprite framing and translated UI artwork.
-- `./scripts/export.sh` succeeds and each locally runnable target is smoke-tested
-  natively in isolation (no access to `original/` or Wine). Remote OS targets
-  (e.g. Windows from a macOS host) are clearly reported as pending remote native
-  verification.
+- `./scripts/export.sh` succeeds (including `codesign --verify --deep --strict`
+  on macOS hosts) and each locally runnable target is smoke-tested natively in
+  isolation (no access to `original/` or Wine). Remote OS targets (e.g. Windows
+  from a macOS host) are clearly reported as pending remote native verification.
 - `game/PORT_NOTES.md` records the converter command, confirmed locales,
   architecture, tested behavior, and any remaining deviations or gaps.
 

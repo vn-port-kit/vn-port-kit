@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed — macOS `.app` export default & ASCII codesign safeguards
+
+- Switched the default macOS export target in `export_presets.cfg`, `scripts/export.sh`, `scripts/capture.sh`, and CI from `.zip` to an uncompressed `.app` bundle (`build/macos/VNPortKit.app`), avoiding Archive Utility/zip filename normalization issues while keeping `.zip` opt-in (`PORT_MACOS_FORMAT=zip`).
+- Added non-ASCII `project.godot` `config/name` warnings in `vnkit check`, non-ASCII `.pck` checks and actionable `codesign --verify --deep --strict` failure hints in `scripts/export.sh`, and macOS bundle naming / Gatekeeper / notarization guidance in `AGENTS.md` and `docs/TOOLKIT.md`.
+
 ### Changed — Slim library + verification harness (high AI autonomy)
 
 - **Replaced the monolithic VN framework with thin, opt-in Godot 4 primitives** (`addons/vnkit/`):

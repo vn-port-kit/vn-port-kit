@@ -95,7 +95,7 @@ Standard library only at runtime (Python 3.11+, run via `uv run --project tools 
 
 | Command | Purpose |
 | --- | --- |
-| `vnkit check [--root .] [--default-locale ja] [--check-fonts] [--fonts <path>] [--json]` | Checks `project.godot`, macOS `export_presets.cfg` non-ASCII risks, `res://original/` isolation, duplicate-key-free JSON in `game/data/`, neutral markup, suspicious chars (`U+FFFD`/PUA) & locale completeness in `game/data/text/`, optional `manifest.json`, localized UI PNG overrides under `game/assets/ui/`, and optional bundled font `cmap` coverage under `game/assets/fonts/`. |
+| `vnkit check [--root .] [--default-locale ja] [--check-fonts] [--fonts <path>] [--json]` | Checks `project.godot` (`run/main_scene` & ASCII `config/name` for macOS codesign), macOS `export_presets.cfg` non-ASCII risks, `res://original/` isolation, duplicate-key-free JSON in `game/data/`, neutral markup, suspicious chars (`U+FFFD`/PUA) & locale completeness in `game/data/text/`, optional `manifest.json`, localized UI PNG overrides under `game/assets/ui/`, and optional bundled font `cmap` coverage under `game/assets/fonts/`. |
 | `vnkit text export-csv --data game/data --out sheet.csv [--locales ja,ko,en] [--meta game/data/text_meta.json]` | Exports all locale JSON tables into one translation CSV (auto-includes `source,speaker,context` columns when `text_meta.json` or `--meta` is present). |
 | `vnkit text import-csv sheet.csv --data game/data [--strict] [--check-pauses]` | Atomically validates duplicate IDs and markup syntax, then merges non-empty CSV cells back into `text/<locale>.json` (`--strict` also enforces known IDs and placeholder parity). |
 | `vnkit ui check --ui game/assets/ui [--default-locale ja] [--grid 1x3] [--json]` | Checks localized UI PNGs (`ui/<locale>/...` or `ui/<base> + ui/<locale>/...`) for exact dimensions, non-blank output, alpha-flattening regressions, and optional grid frames. |
@@ -123,10 +123,26 @@ Standard library only at runtime (Python 3.11+, run via `uv run --project tools 
 - **Audio & Video formats**: Godot 4 plays Ogg Vorbis (`.ogg`), MP3 and WAV
   natively (transcode WMA/ADPCM/HCA/Opus in your converter). Stock Godot 4
   `VideoStreamPlayer` plays Ogg Theora (`.ogv`).
-- **macOS & Windows exports**: `./scripts/export.sh` reads export paths from
-  `export_presets.cfg`, supports both `.zip` archives and uncompressed `.app`
-  bundles (set `export_path="build/macos/Title.app"` or `PORT_MACOS_FORMAT=app`),
-  verifies `codesign --verify --deep --strict` and warns on non-ASCII bundle
-  names on macOS (`PORT_STRICT_EXPORT=1` turns warnings into errors), and builds
-  x64 Windows `.exe` (set `PORT_TARGETS="macos"` or `PORT_TARGETS="windows"` to
-  build one target).
+- **macOS & Windows exports (`./scripts/export.sh`)**: reads export paths from
+  `export_presets.cfg`, exports macOS directly to an uncompressed universal
+  `.app` bundle by default (`export_path="build/macos/<Title>.app"`, reducing
+  zip/Archive Utility filename normalization risks; `.zip` remains supported via
+  `export_path` or `PORT_MACOS_FORMAT=zip`), and builds Windows x64 `.exe` (set
+  `PORT_TARGETS="macos"` or `PORT_TARGETS="windows"` to build one target). On
+  macOS hosts, checks ASCII bundle/executable/`.pck`/`CFBundleIdentifier` names
+  (`PORT_STRICT_EXPORT=1` turns warnings into errors), runs
+  `codesign --verify --deep --strict`, and smoke-tests the app in isolation.
+- **macOS bundle naming & code signing**: keep `project.godot` `config/name`,
+  macOS `export_path`, and `bundle_identifier` **ASCII**, and localize the
+  visible window title at runtime via `get_window().title`. Godot derives the
+  macOS `.app`, `CFBundleExecutable`, and `.pck` filenames from `config/name`;
+  non-ASCII names can mismatch APFS NFD filenames against NFC `CodeResources`
+  seals and fail `codesign --verify --deep --strict` (`a sealed resource is
+  missing or invalid`), causing Finder/Gatekeeper to reject the app even when
+  running the binary directly works. Ad-hoc signing (`codesign/codesign=1`) is
+  sufficient locally; downloaded apps carry `com.apple.quarantine` (bypass
+  locally via Right-click → Open or `xattr -dr com.apple.quarantine <App>.app`;
+  warning-free distribution requires Developer ID signing + notarization). If a
+  non-ASCII `.app` name is unavoidable, re-sign after export with
+  `codesign --force --deep --sign - <App>.app` and verify with
+  `codesign --verify --deep --strict`.
