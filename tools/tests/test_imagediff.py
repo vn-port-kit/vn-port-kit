@@ -90,3 +90,17 @@ def test_compare_images_cli(tmp_path, capsys):
     assert cli_main(["compare-images", str(a), str(b), "--max-mae", "1", "--json"]) == 1
     payload = json.loads(capsys.readouterr().out)
     assert payload["ok"] is False
+
+
+def test_inspect_png_detects_blank_and_rendered(tmp_path):
+    uniform = tmp_path / "uniform.png"
+    transparent = tmp_path / "transparent.png"
+    rendered = tmp_path / "rendered.png"
+    imagediff.write_png_rgba(uniform, 4, 4, bytes([15, 20, 30, 255] * 16))
+    imagediff.write_png_rgba(transparent, 4, 4, bytes([0, 0, 0, 0] * 16))
+    imagediff.write_png_rgba(rendered, 2, 1, bytes([10, 20, 30, 255, 200, 180, 90, 255]))
+
+    assert imagediff.inspect_png(uniform)["is_blank"] is True
+    assert imagediff.inspect_png(transparent)["is_blank"] is True
+    info = imagediff.inspect_png(rendered)
+    assert info["is_blank"] is False and info["uniform"] is False and info["distinct_colors_sampled"] == 2

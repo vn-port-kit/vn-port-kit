@@ -7,10 +7,19 @@ The user supplies a source title in `original/` and describes the desired platfo
 From the project root, read any previous `build/port-state.json` and `game/PORT_NOTES.md`, then run
 
 ```bash
-uv run --project tools vnkit port
+uv run --project tools vnkit port --status
 ```
 
-The command lists original paths in `build/port/inventory.json`, fingerprints the original with SHA-256, reports local tools and returns a JSON stage. Inspection, recording and preview may reuse hashes when file identity, size and nanosecond timestamps agree. Full conversion and final fidelity audit each start with an empty cache. It excludes the three root scaffolding files and Finder metadata. Symlinks require an explicit decision on the actual input tree. An empty input returns `needs_original` and exit 1. This applies to a port request. Kit development and synthetic tests work without a title.
+or `uv run --project tools vnkit port` to refresh `build/port/inventory.json` and `build/port-state.json`. `--status` prints a single read-only JSON dashboard with source revision, `host_capabilities`, unit counts by verification status, `adopted_ui`, `remote_only_pending`, `next_action` and actionable `hints` with exact recovery commands.
+
+`vnkit port` lists original paths in `build/port/inventory.json`, fingerprints the original with SHA-256, reports local tools and returns a JSON stage. Inspection, recording and preview may reuse hashes when file identity, size and nanosecond timestamps agree. Full conversion and final fidelity audit each start with an empty cache. It excludes the three root scaffolding files and Finder metadata. Symlinks require an explicit decision on the actual input tree. An empty input returns `needs_original` and exit 1. This applies to a port request. Kit development and synthetic tests work without a title.
+
+To avoid hand-typing `original/` paths and SHA-256 revisions into `game/source_index.json`, scaffold or reconcile it directly:
+
+```bash
+uv run --project tools vnkit port --init-index --targets macos,windows
+uv run --project tools vnkit port --sync-files
+```
 
 The agent checks the local Godot 4.7.2 installation, Python 3.11+, uv, Bash and export templates. Resolve dependency problems within the user's authorization. Choose a mode from the source formats and behavior. Revisit the choice if new evidence requires it. Keep evidence, unresolved items, mode rationale and the next investigation in the notes. When inputs change, recheck observations, stable identifiers and save compatibility before updating the revision.
 
@@ -50,14 +59,19 @@ func port_smoke(input: Dictionary) -> Dictionary:
     reset_world(input.seed)
     for action in input.actions:
         apply_action(action)
-    return {"coins": coins, "day": day}
+    # Optional `_hits` lets Mode C/D map multiple units in one smoke case via `hit:<id>`.
+    return {"coins": coins, "day": day, "_hits": ["shop_buy"]}
+
+# Optional hook called when running with `./scripts/capture.sh` (`--capture-dir`):
+func port_capture(capture_dir: String, case_name: String) -> void:
+    pass
 ```
 
 Use the real game logic for the observations. Reset state per case. The same scene and test profile serve all cases in a run. The method may await frames. Use the supplied directory for every save, including title-owned plugins and settings. The launcher supplies a fresh isolated directory for smoke and removes it on exit. Never hardcode a player save path. D still uses Godot, it cannot automatically run an arbitrary external engine.
 
 ## Record independent expectations before conversion
 
-1. Inspect original commands, transitions, rules, states and resources. Assign stable source IDs to every unit whose preservation you will check. Record an inventory independently of the converter output in `game/source_index.json`. Use the full revision from inspection.
+1. Inspect original commands, transitions, rules, states and resources. Assign stable source IDs to every unit whose preservation you will check. Scaffold `game/source_index.json` with `vnkit port --init-index` (and keep files aligned with `--sync-files`), then fill in `units`, `files`, `direct`, optional `adopted_ui`, `types` and `samples` independently of converter output. Use the full revision from inspection.
 
 ```json
 {
@@ -66,6 +80,7 @@ Use the real game logic for the observations. Reset state per case. The same sce
   "units":["title","day1/shop/buy","day2/shop/buy","buy_last_coin","day1/shop/reject"],
   "files":{"ui.arc":["title"],"events.dat":["day1/shop/buy","day2/shop/buy","buy_last_coin","day1/shop/reject"],"uninstall.exe":{"excluded":"Installer removal utility"}},
   "direct":["title"],
+  "adopted_ui":{"component:settings":"Standard volume/text-speed sliders match original utility screen"},
   "types":{"day1/shop/buy":"shop/buy/standard","day2/shop/buy":"shop/buy/standard","buy_last_coin":"shop/buy/standard"},
   "samples":{"shop/buy/standard":{"normal":"day1/shop/buy","boundary":"buy_last_coin","rationale":"Same purchase handler and state. Check surplus and exact funds."}}
 }
@@ -73,7 +88,9 @@ Use the real game logic for the observations. Reset state per case. The same sce
 
 Select requested `targets` explicitly, defaulting to both platforms when unspecified. Generate `files` independently from original paths relative to the input directory. Link each file to the units it supplies or give a specific exclusion reason. Every unit needs provenance. Cross-check archive members, unparsed commands and dynamic references separately. A file list alone cannot prove their completeness.
 
-List every unit needing its own original/export comparison in `direct`. Only units with the same explicit `types` value may share a representative. Use separate groups for different implementations, material parameter ranges, state and failure behavior. A shared opcode alone is insufficient. A release requires a nonempty `direct` list. For each inferred type declare `samples` with a rationale and distinct normal and boundary units. Both must themselves be directly or automatically verified. Small groups can simply be checked individually. Upgrade older inventories before final audit.
+List every distinctive screen, unusual menu structure, HUD or bespoke interaction in `direct`. Each `direct` unit must be preserved (never flattened into `ui_default`) and verified via a real GPU screenshot capture (`VERIFIED_EXPORT` backed by a static `source_spec`, or `VERIFIED_DIRECT` backed by an original capture). Only genuinely generic utility screens (`component:save_load`, `component:settings`, `component:backlog`, `component:confirm`, `component:pause_menu`, `screen:gallery`) may be listed in optional `adopted_ui` with a non-empty rationale; `screen:title`, `screen:adv`, `component:stage`, `component:textbox` and `component:choice_list` are rejected by validation.
+
+Only units with the same explicit `types` value may share a representative. Use separate groups for different implementations, material parameter ranges, state and failure behavior. A shared opcode alone is insufficient. A release requires a nonempty `direct` list. For each inferred type declare `samples` with a rationale and distinct normal and boundary units. Both must themselves be directly or automatically verified. Small groups can simply be checked individually. Upgrade older inventories before final audit.
 
 2. Set `checks_path = "res://game/checks.json"` and record observed inputs and expected results from the original. Each case has a unique name, optional `input` object and non-empty `expect` object. Specify at least the branches and mechanics that can change subsequent play. Keep evidence for timing, visuals, audio and input mappings separately.
 
@@ -95,10 +112,16 @@ For a late A/B case, `input.checkpoint` may hold a reviewed VNGameState snapshot
 
 Older A/B projects without a checks file get a first-choice smoke run during kit checks. The port workflow requires independent checks in every mode. Timeouts, missing handlers or resources, empty visible choices, falling off the script and runtime errors fail smoke. The harness never supplies a fabricated plugin result. Use a deterministic headless driver in the title's handler.
 
-3. The agent writes a deterministic `tools/build_<title>.py` and generates `game/coverage.json` alongside the outputs. Read `PORT_SOURCE_REVISION` from the workflow environment. A mapping target is a named case, a referenced text ID (`text:<id>`) or a concrete instruction (`ir:<script>:<zero-based index>`). List any unsupported and unresolved items explicitly.
+3. The agent writes a deterministic `tools/build_<title>.py` and generates `game/coverage.json` alongside the outputs. Read `PORT_SOURCE_REVISION` from the workflow environment. Valid mapping targets are:
+   - `case:<case_name>` — whole smoke case (one whole-case claim per `VERIFIED_AUTOMATED` unit);
+   - `text:<id>` or `ir:<script>:<zero-based index>` — fine-grained Mode A/B runtime hits;
+   - `obs:<case>:<expect_key>` — fine-grained observation key verified in any mode (especially Mode C/D);
+   - `hit:<id>` — custom hit emitted via `_hits` from Mode C/D `port_smoke()`.
+
+   List any unsupported and unresolved items explicitly.
 
 ```json
-{"revision":"<SHA-256>","mapped":{"title":"case:buy","day1/shop/buy":"case:buy","day2/shop/buy":"case:buy","buy_last_coin":"case:exact","day1/shop/reject":"case:reject"},"unsupported":[],"unresolved":[]}
+{"revision":"<SHA-256>","mapped":{"title":"case:buy","day1/shop/buy":"obs:buy:coins","day2/shop/buy":"obs:buy:day","buy_last_coin":"obs:exact:coins","day1/shop/reject":"case:reject"},"unsupported":[],"unresolved":[]}
 ```
 
 ## Record research and comparisons in batches
@@ -120,13 +143,48 @@ The agent creates JSON batches, never the user. Use canonical project-relative p
 uv run --project tools vnkit port --record build/port/batch.json
 ```
 
-After the reviewed workflow passes, record only comparisons actually performed. Use the same command with a new batch. Each submission replaces only the supplied IDs for that revision. Prefer separate files for unrelated observations. Avoid registering a growing shared log as a dependency of every capture.
+After the reviewed workflow passes, verify distinctive screens with real GPU captures (no Wine required) or original comparisons.
+
+### Capture real GPU screenshots (`scripts/capture.sh`)
+
+Godot's `--headless` mode uses the Dummy renderer and cannot produce viewport screenshots. Always capture screenshots via `./scripts/capture.sh` (which runs windowed OpenGL3 or the exported macOS app with `--smoke --capture-dir=<dir>`):
+
+```bash
+./scripts/capture.sh --out build/port/captures
+./scripts/capture.sh --out build/port/captures --case route_a --exported
+```
+
+In Mode A/B, `title.png` and the first dialogue line are captured by default; pass `"captures": ["title", "line:t_0010", "choice:0"]` inside a case's `input` dictionary in `game/checks.json` to capture specific lines or choice menus. In Mode C/D, each case captures its final frame and optionally calls `world.port_capture(capture_dir, case_name)`.
+
+### One-shot evidence commands (recommended)
+
+Instead of hand-writing report and batch JSON files, use the one-shot helpers:
+
+```bash
+# 1. Verify a distinctive screen from static source_spec + real GPU capture (VERIFIED_EXPORT)
+uv run --project tools vnkit port --verify-capture \
+  --unit title --source-spec title-spec --actual build/port/captures/title.png \
+  --checkpoint startup --platform macos --locale ja \
+  --preserved "radial menu layout" --preserved "original title logo" \
+  --depends game/ui/title.tscn,game/ui/title.gd,game/assets/ui/title.png
+
+# 2. Optional: compare an original capture against an exported capture (VERIFIED_DIRECT)
+uv run --project tools vnkit port --compare \
+  --unit title --reference title-reference --ref-image build/port/screenshots/title.png \
+  --actual build/port/captures/title.png --checkpoint startup --platform macos --locale ja \
+  --max-mae 4.0 --depends game/ui/title.tscn,game/ui/title.gd
+
+# 3. Bind a native isolated platform run log to the current export SHA-256
+uv run --project tools vnkit port --record-platform macos --log build/port/macos-smoke.log
+```
+
+`--record build/port/batch.json` also remains available for bulk batches (e.g. registering `research`, `VERIFIED_AUTOMATED`, `VERIFIED_BY_TYPE`, `VERIFIED_EXPORT` or `VERIFIED_DIRECT` units together):
 
 ```json
 {
   "revision":"<SHA-256>",
   "units":{
-    "title":{"status":"VERIFIED_DIRECT","reference":"title-reference","comparison":"build/port/title-comparison.json","depends":["game/title.tscn","game/title.gd","game/assets/ui/title.png"]},
+    "title":{"status":"VERIFIED_EXPORT","source_spec":"title-spec","inspection":"build/port/title-inspection.json","depends":["game/ui/title.tscn","game/ui/title.gd","game/assets/ui/title.png"]},
     "day1/shop/buy":{"status":"VERIFIED_AUTOMATED","case":"buy"},
     "buy_last_coin":{"status":"VERIFIED_AUTOMATED","case":"exact"},
     "day2/shop/buy":{"status":"VERIFIED_BY_TYPE","representative":"day1/shop/buy"},
@@ -137,52 +195,53 @@ After the reviewed workflow passes, record only comparisons actually performed. 
 
 | Status | Required evidence |
 | --- | --- |
-| `VERIFIED_DIRECT` | Current export, reusable original reference, separate actual comparison record and explicit dependencies. Include the checkpoint, platform, matched inputs, results and artifact paths. Declare all relevant scene, code, shared runtime, data and asset files in `depends`. |
-| `VERIFIED_AUTOMATED` | A named case from the successful port workflow whose assertions exercise this unit. The smoke log must show the mapped IR instruction or visible text in that case. One whole `case:` target can justify one automatic claim. Use individual hits for additional targets. |
-| `VERIFIED_BY_TYPE` | A direct or automated representative in the same declared variant. No chains, cycles or inference from unresolved groups. Explain the grouping and sample boundaries in the notes. |
+| `VERIFIED_EXPORT` | Standard verification for `source_index.direct` distinctive screens/menus without requiring Wine. Requires a current export, reusable static `source_spec` research ID, a real non-blank GPU screenshot (`actual`, verified via `imagediff.inspect_png`), non-empty `preserved_traits`, `issues: []`, `result: "PASS"` and explicit `depends`. |
+| `VERIFIED_DIRECT` | Optional side-by-side comparison when an original capture is available. Requires a current export, reusable original `reference`, separate `actual` capture, structured comparison report (`result: "PASS"`, `differences: []`), automatic PNG dimension/optional `max_mae` or `max_diff_ratio` checks, and explicit `depends`. |
+| `VERIFIED_AUTOMATED` | A named case from the successful port workflow whose assertions exercise this unit. The smoke log must show the mapped `ir:`, `text:`, `obs:` or `hit:` target in that case. One whole `case:` target can justify one automatic claim; use fine-grained targets for additional units. |
+| `VERIFIED_BY_TYPE` | A `VERIFIED_EXPORT`, `VERIFIED_DIRECT` or `VERIFIED_AUTOMATED` representative in the same declared variant. No chains, cycles or inference from unresolved groups. Explain the grouping and sample boundaries in the notes. |
 | `APPROXIMATED`, `UNVERIFIED`, `UNSUPPORTED` | Record a specific `reason`. All three block completion. Missing or stale proof defaults to `UNVERIFIED`. |
 
-For each direct comparison supply a JSON report and a separate actual capture. An empty input list is appropriate for automatic startup. You can measure PNG pixel metrics objectively with `uv run --project tools vnkit compare-images <ref.png> <actual.png> --json` (optional `--diff-out`). When both `reference` and `actual` are PNG files, `vnkit port --record` automatically checks matching dimensions (unless `allow_resize: true`) and enforces optional `max_mae` / `max_diff_ratio` / `pixel_tolerance` bounds. Example for `build/port/title-comparison.json`
+For `VERIFIED_DIRECT`, you can measure PNG pixel metrics directly with `uv run --project tools vnkit compare-images <ref.png> <actual.png> --json` (optional `--diff-out`). Example for `build/port/title-comparison.json`:
 
 ```json
-{"unit":"title","platform":"macos","locale":"ja","checkpoint":"startup","inputs":[],"reference":"build/port/screenshots/title.png","actual":"build/port/export-title.png","max_mae":4.0,"differences":[],"result":"PASS"}
+{"unit":"title","platform":"macos","locale":"ja","checkpoint":"startup","inputs":[],"reference":"build/port/screenshots/title.png","actual":"build/port/captures/title.png","max_mae":4.0,"differences":[],"result":"PASS"}
 ```
 
-Keep mismatches open until fixed. For each requested platform run the exact artifact natively in isolation. Record the actual OS, locale, isolation and outcome in a report, and preserve a separate execution log. Use the digest in `evidence.artifacts`. Example of the report and a separate registration batch
+For `VERIFIED_EXPORT`, `--verify-capture` generates the inspection report automatically (rejecting blank/uniform captures unless `--allow-uniform` is explicitly passed):
 
 ```json
-{"platform":"windows","os":"Windows 11","locale":"ko-KR","native":true,"isolated":true,"result":"PASS","sha256":"<EXE SHA-256>","log":"build/port/windows-smoke.log"}
+{"unit":"title","platform":"macos","locale":"ja","checkpoint":"startup","actual":"build/port/captures/title.png","preserved_traits":["radial menu layout","original title logo"],"issues":[],"result":"PASS","image":{"width":1280,"height":720,"uniform":false,"is_blank":false}}
 ```
 
-```json
-{"revision":"<SHA-256>","platforms":{"windows":"build/port/windows-run.json","macos":"build/port/macos-run.json"}}
-```
+Keep mismatches open until fixed. For each target runnable on the current host, run the exact artifact natively in isolation and register it via `vnkit port --record-platform <target> --log <path>` (or a `platforms` batch). When every unit and the local host target pass, and only a remote OS target remains (e.g. `windows` from a `macos` host), `vnkit port --status` and `vnkit port` report `remote_only_pending` and `next_action: "handoff_partial_pending_remote_native_runs"` so the agent can hand off cleanly instead of attempting Wine emulation.
 
-Register only observed runs. A changed artifact needs a new run. The CLI can verify digests and report fields. The agent remains responsible for establishing isolation, checking output and reviewing the captures.
+Register only observed runs. A changed artifact needs a new run. The CLI verifies digests, image non-blankness and report fields; the agent remains responsible for visually inspecting every captured screenshot, declaring complete `depends`, and checking controls, audio and language switching.
 
 The CLI stores fingerprints in `records.json` and the run receipt in `run.json`, resolving export artifact paths dynamically from `export_presets.cfg`. It refreshes `verification_coverage.json` and `unresolved_issues.json` on inspection, recording and successful workflow runs. Reuse a current original reference when only the port changed. Recompare if the reference, comparison, declared implementation dependencies, mapping, project or title settings, export presets or mapped case expectations change. Add other relevant inputs to `depends`. Unrelated edits under `tests/` or `tools/tests/` do not invalidate the build receipt. Rebuild after project changes. Re-run checks after environment or toolchain changes and review affected evidence. Never resubmit stale batches to refresh hashes without doing the work.
 
 ## Iteration and release
 
-Use focused checks after a local edit. For an unchanged data set, run `PORT_CASE=buy ./scripts/preview.sh` to import and exercise just the named case. To rebuild data during development, run
+Use focused checks after a local edit. For an unchanged data set, run `PORT_CASE=buy ./scripts/preview.sh` to import and exercise just the named case, or `./scripts/verify.sh --port-only` to run import, smoke, `validate-ir` and `audit` without re-running the 233 kit self-tests. To rebuild data during development, run
 
 ```bash
 uv run --project tools vnkit port --converter tools/build_title.py --preview --case buy
 ```
 
-Omit `--case` for all cases. Preview allows each missing unit exactly once in `unresolved` or `unsupported`, checks every declared mapping and keeps contract errors fatal. With `--export` it writes to `build/preview/`. Preview cannot issue a release receipt. The smoke watchdog allows 180 seconds per case. The process limit defaults to 1200 seconds for all cases together, adjustable with `VN_SMOKE_TIMEOUT`. Long converters should periodically print meaningful counts. After 1800 seconds with no stage log output, the workflow stops the stalled stage. Adjust `--idle-timeout` for known long operations.
+Omit `--case` for all cases. Early in a port, `--preview` also supports **draft mode** when `game/source_index.json` or `game/checks.json` is not finalized yet (reporting `release_ready: false` and `preview_gaps` while still running conversion, audit and smoke). Once `source_index.json` and `checks.json` exist for the current revision, preview enforces strict declared mapping checks while allowing each unfinished unit once in `unresolved` or `unsupported`, and keeps contract errors fatal. With `--export` it writes to `build/preview/`. Preview cannot issue a release receipt.
 
-After implementing and testing the remaining work, run the full workflow
+The smoke watchdog allows 180 seconds per case. The process limit defaults to 1200 seconds for all cases together, adjustable with `VN_SMOKE_TIMEOUT`. Long converters should periodically print meaningful counts. After 1800 seconds with no stage log output, the workflow stops the stalled stage. Adjust `--idle-timeout` for known long operations.
+
+After implementing and testing the remaining work, run the full workflow:
 
 ```bash
 uv run --project tools vnkit audit --json
 uv run --project tools vnkit port --converter tools/build_title.py --export
 ```
 
-Select only a reviewed converter under `tools/`. Omit `--export` while iterating. The workflow runs conversion, contract audit, coverage comparison, the full project verification and optionally the selected exports. macOS hosts also run the packaged app. Conversion must preserve the original fingerprint and independent source index and expectations. Missing, extra or duplicate source IDs, unknown targets and unsupported or unresolved items block verification. Source inventory and coverage reports are excluded from both exports.
+Select only a reviewed converter under `tools/`. Omit `--export` while iterating: non-export runs automatically dispatch `scripts/verify.sh --port-only` whenever kit files (`addons/vnkit/`, `tools/vnkit/`, `scripts/verify.sh`, `scripts/check_godot.py`) match `build/port/kit-verified.json`. Passing `--export` or `--full-verify`, or modifying kit files, always runs full `scripts/verify.sh` including GDScript and Python kit self-tests. macOS hosts also run the packaged app. Conversion must preserve the original fingerprint and independent source index and expectations. Missing, extra or duplicate source IDs, unknown targets and unsupported or unresolved items block verification. Source inventory and coverage reports are excluded from both exports.
 
-Inspect `stage`, `errors`, `audit`, `log` and `next_action`. The latest status is in `build/port-state.json`, prior stage records in `build/port-history.jsonl`, and latest process output in `build/port-*.log`. Fix the cause and run a focused regression test. Rebuild from conversion at the next integration milestone and after the final change. The AI performs repairs. The runner never edits implementation or expectations to make a failed test pass. Report the actual tested platforms, unresolved deviations and local artifacts.
+Inspect `stage`, `errors`, `hints`, `host_capabilities`, `audit`, `log` and `next_action` (or run `vnkit port --status` at any time). The latest status is in `build/port-state.json`, prior stage records in `build/port-history.jsonl`, and latest process output in `build/port-*.log`. Fix the cause and run a focused regression test. Rebuild from conversion at the next integration milestone and after the final change. The AI performs repairs. The runner never edits implementation or expectations to make a failed test pass. Report the actual tested platforms, unresolved deviations and local artifacts.
 
-After export and comparisons, run `uv run --project tools vnkit audit --fidelity --json`. This final check recomputes coverage and evidence against local files. It fails without a current successful export or if any unit lacks proof. An intermediate `verified` or `exported` stage permits comparisons while the port is partial. The ordinary contract audit and kit CI require no private evidence.
+After export, capture visual inspection screenshots (`./scripts/capture.sh --exported`), record `VERIFIED_EXPORT` / `VERIFIED_DIRECT` and platform evidence, then run `uv run --project tools vnkit audit --fidelity --json`. This final check recomputes coverage and evidence against local files. It fails without a current successful export or if any unit lacks proof. An intermediate `verified` or `exported` stage permits recording evidence while the port is partial. The ordinary contract audit and kit CI require no private evidence.
 
-The tool checks file contents by hash, case identity and evidence links. The agent must assess the comparisons themselves, declare complete dependencies and justify equivalent behavior. Coverage establishes consistency with the supplied source inventory and selected observations. It cannot detect an omitted source feature that never entered the inventory. Compare representative original and exported sessions, including visuals, sound, controls, persistence and failure paths, before claiming fidelity. See [the isolated integration fixtures](../tools/tests/test_games.py).
+The tool checks file contents by hash, PNG non-blankness, case identity and evidence links. The agent must inspect the captured screenshots visually, declare complete dependencies and justify equivalent behavior. Coverage establishes consistency with the supplied source inventory and selected observations. It cannot detect an omitted source feature that never entered the inventory. Verify distinctive screens, menus, sound, controls, persistence and failure paths before claiming completion. See [the isolated integration fixtures](../tools/tests/test_games.py).

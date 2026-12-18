@@ -188,11 +188,13 @@ func _build_ui() -> void:
 	title_block.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(title_block)
 
-	var accent := Label.new()
-	accent.text = "— VN PORT KIT —"
-	accent.add_theme_font_size_override("font_size", 17)
-	accent.add_theme_color_override("font_color", VNTheme.PINK)
-	title_block.add_child(accent)
+	var eyebrow: String = str(ctx.config.extra.get("title_eyebrow", ""))
+	if eyebrow != "":
+		var accent := Label.new()
+		accent.text = eyebrow
+		accent.add_theme_font_size_override("font_size", 17)
+		accent.add_theme_color_override("font_color", VNTheme.PINK)
+		title_block.add_child(accent)
 
 	_title_label = Label.new()
 	_title_label.add_theme_font_override("font", VNTheme.serif(ctx.loc.get_locale(), 600))

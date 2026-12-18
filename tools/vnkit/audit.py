@@ -802,7 +802,7 @@ def check_fidelity(root: Path, report: AuditReport) -> None:
         if summary["source_gaps"]:
             report.errors.append(f"fidelity: source files or units unaccounted for: {summary['source_gap_examples']}")
         if summary["direct_required"]:
-            report.errors.append("fidelity: declare and directly compare unique screens in source_index.direct")
+            report.errors.append("fidelity: declare and verify distinctive screens/menus in source_index.direct")
         if summary["platforms_pending"]:
             report.errors.append(f"fidelity: native isolated runs pending for {summary['platforms_pending']}")
         if not summary["export_current"]:

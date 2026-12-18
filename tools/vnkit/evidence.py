@@ -12,10 +12,13 @@ from . import proof
 from .jsonio import loads
 
 DIRECT = "VERIFIED_DIRECT"
+EXPORT = "VERIFIED_EXPORT"
 AUTO = "VERIFIED_AUTOMATED"
 BY_TYPE = "VERIFIED_BY_TYPE"
 OPEN = ("APPROXIMATED", "UNVERIFIED", "UNSUPPORTED")
-STATUSES = (DIRECT, AUTO, BY_TYPE, *OPEN)
+STATUSES = (DIRECT, EXPORT, AUTO, BY_TYPE, *OPEN)
+FIRST_HAND = (DIRECT, EXPORT, AUTO)
+VISUAL_STATUSES = (DIRECT, EXPORT)
 
 
 def write(path: Path, data: dict) -> None:
@@ -150,6 +153,7 @@ def review(root: Path, revision: str, checks: Path | None = None, batch: Path | 
     index = _read(game / "source_index.json") if (game / "source_index.json").is_file() else {}
     ready = index.get("revision") == revision
     ids, types, direct = _groups(index) if ready else (set(), {}, set())
+    adopted = proof.adopted_ui(index) if ready else {}
     source_gaps = proof.source_gaps(index, paths or [], ids) if ready else []
     if updates.keys() - ids:
         raise ValueError("unknown unit or stale source_index revision")
@@ -209,6 +213,23 @@ def review(root: Path, revision: str, checks: Path | None = None, batch: Path | 
             row.update(reference=ref, files=snapshot([comparison, actual, *deps, *common]),
                        original=research[ref], platform=doc["platform"],
                        expect=case_digest(case) if case else None)
+        elif status == EXPORT:
+            spec, inspection = entry.get("source_spec"), entry.get("inspection")
+            deps = entry.get("depends")
+            if not exported or not checks or not _name(spec) or spec not in reusable:
+                raise ValueError(f"{unit}: need current export and reusable source_spec research")
+            if not _name(inspection) or inspection in research[spec] or not _names(deps) or not deps:
+                raise ValueError(f"{unit}: supply separate inspection file and implementation dependencies")
+            fingerprint(inspection)
+            doc = _read(root / inspection)
+            actual = proof.export_inspection(doc, unit, research[spec], selected, root=root)
+            if inspection == actual:
+                raise ValueError(f"{unit}: inspection needs a separate export capture")
+            common = ["project.godot", "game/title.tres", "export_presets.cfg"]
+            case = related_case(unit)
+            row.update(source_spec=spec, files=snapshot([inspection, actual, *deps, *common]),
+                       original=research[spec], platform=doc["platform"],
+                       expect=case_digest(case) if case else None)
         elif status == AUTO:
             case = entry.get("case")
             if not _name(case) or case not in cases:
@@ -227,7 +248,7 @@ def review(root: Path, revision: str, checks: Path | None = None, batch: Path | 
                 raise ValueError(f"{unit}: record the remaining problem")
             row.update(reason=entry["reason"])
         if unit in direct and status in (AUTO, BY_TYPE):
-            raise ValueError(f"{unit}: source index requires direct comparison")
+            raise ValueError(f"{unit}: distinctive unit in source_index.direct requires VERIFIED_EXPORT or VERIFIED_DIRECT")
         rows[unit] = row
 
     results = {}
@@ -252,15 +273,29 @@ def review(root: Path, revision: str, checks: Path | None = None, batch: Path | 
             case = related_case(unit)
             if case:
                 valid = valid and case in cases and case_digest(case) == entry.get("expect")
+        elif status == EXPORT:
+            spec = entry.get("source_spec")
+            if valid:
+                if spec not in reusable or research.get(spec) != entry.get("original"):
+                    reasons[unit] = "source_spec research changed"
+                elif isinstance(entry.get("files"), dict):
+                    stale = [f for f, value in entry["files"].items() if not current({f: value})]
+                    if stale:
+                        reasons[unit] = "changed or missing: " + ", ".join(stale[:5])
+            valid = (valid and _name(spec) and spec in reusable and research[spec] == entry.get("original")
+                     and entry.get("platform") in selected and current(entry.get("files")))
+            case = related_case(unit)
+            if case:
+                valid = valid and case in cases and case_digest(case) == entry.get("expect")
         elif status == AUTO:
             case = entry.get("case")
             valid = (valid and _name(case) and mapped[unit] in observed.get(case, set())
                      and case_digest(case) == entry.get("expect"))
         elif status not in (*OPEN, BY_TYPE):
             raise ValueError(f"{unit}: invalid evidence status")
-        if status not in OPEN and (not valid or (unit in direct and status != DIRECT)):
+        if status not in OPEN and (not valid or (unit in direct and status not in VISUAL_STATUSES)):
             reasons.setdefault(unit, "recheck mapping, case, observed hits or build" if status == AUTO
-                               else "comparison inputs, mapped expectation or source binding changed")
+                               else "capture inputs, source_spec, mapped expectation or source binding changed")
             status = "UNVERIFIED"
         results[unit] = status
 
@@ -274,10 +309,17 @@ def review(root: Path, revision: str, checks: Path | None = None, batch: Path | 
     _resolve_types(results, types, rows, index.get("samples", {}))
     counts = Counter(results.values())
     gaps = [unit for unit, status in results.items() if status in OPEN]
+    local_target = proof.local_platform()
+    remote_only_pending = bool(
+        exported and direct and not gaps and not source_gaps and pending
+        and all(t != local_target for t in pending)
+    )
     summary = {"revision": revision, "source_index_current": ready, "checks_current": passed,
                "export_current": exported, "reusable": sorted(reusable), "stale": sorted(research.keys() - reusable),
                "counts": {s: counts[s] for s in STATUSES}, "examples_pending": gaps[:10],
                "artifacts": artifacts, "platforms_pending": pending, "direct_required": not direct,
+               "adopted_ui": sorted(adopted), "host_capabilities": proof.host_capabilities(selected),
+               "remote_only_pending": remote_only_pending,
                "source_gaps": len(source_gaps), "source_gap_examples": source_gaps[:10],
                "complete": bool(exported and direct and not gaps and not pending and not source_gaps)}
     if batch:
@@ -307,14 +349,14 @@ def _resolve_types(results: dict, types: dict, rows: dict, samples: dict) -> Non
             invalid.add(group)
             continue
         normal, edge = sample.get("normal"), sample.get("boundary")
-        if (normal == edge or any(not _name(u) or types.get(u) != group or results.get(u) not in (DIRECT, AUTO)
+        if (normal == edge or any(not _name(u) or types.get(u) != group or results.get(u) not in FIRST_HAND
                                   for u in (normal, edge))):
             invalid.add(group)
     for unit, status in results.items():
         if status == BY_TYPE:
             rep = rows[unit].get("representative")
             if (not _name(rep) or unit not in types or types.get(rep) != types[unit]
-                    or results.get(rep) not in (DIRECT, AUTO)):
+                    or results.get(rep) not in FIRST_HAND):
                 invalid.add(types.get(unit))
     for unit, status in results.items():
         if status == BY_TYPE and types.get(unit) in invalid:

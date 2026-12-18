@@ -12,7 +12,7 @@ Include platform and language preferences. The agent handles the code, configura
 
 The agent investigates the source and writes a title-specific converter. Story-driven games can use VN scripts (A) and plugins (B). Simulations, RPGs and action games can run a Godot scene with shared services (C) or their own runtime (D). The agent records behavior from the original, compares observations, fixes failures and repeats the checks. Support depends on the source formats and available evidence. The kit includes no universal converter.
 
-The agent indexes the source in bulk and reuses captures. It runs the original only for unanswered questions. The final audit distinguishes direct comparisons, automated checks and results inferred from tested variants. The exported game must run without the original executable or Wine.
+The agent indexes the source in bulk, preserves core content, rules and distinctive screens/menus without flattening them to generic defaults, and verifies rendered builds with real GPU captures. The final audit distinguishes GPU export inspections (`VERIFIED_EXPORT`), optional original comparisons (`VERIFIED_DIRECT`), automated checks and results inferred from tested variants. The exported game must run without the original executable or Wine.
 
 [Agent rules](AGENTS.md) · [Mode selection and checks](docs/AGENT_WORKFLOW.md)
 
@@ -111,7 +111,7 @@ tools/
 examples/            minimal Mode A/B converter, plugin & UI override reference (excluded from exports)
 tests/               headless GDScript test suite (runtime, UI contracts)
 docs/                DESIGN.md, PORTING_GUIDE.md, IR_SPEC.md, ADAPTERS.md, UI_CONTRACTS.md
-scripts/             verify.sh, export.sh
+scripts/             verify.sh, capture.sh, export.sh
 .github/workflows/   CI: GDScript tests on Linux/macOS/Windows, Python tests + audit, exports
 ```
 
@@ -136,8 +136,8 @@ Local starter and fixture checks are described in
 - `godot --headless --path . -- --smoke` → **OK** (plays the starter title)
 - `godot --headless --path . --script res://tests/run_tests.gd` → **123 tests,
   123 passed** (core, audio, UI components, registry/contracts)
-- `uv run --project tools pytest -q` → **110 passed** (IR/condition parity, XP3,
-  PNG diff, text tables, CLI, audit, reference converter)
+- `uv run --project tools pytest -q` → **116 passed** (IR/condition parity, XP3,
+  PNG inspect/diff, text tables, CLI, audit, port workflow/evidence, reference converter)
 - `uv run --project tools vnkit audit --root . --config res://game/title.tres`
   → `audit ok`
 - Exports: macOS universal `.zip` (x86_64 + arm64, ad-hoc signed) and Windows

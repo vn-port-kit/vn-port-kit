@@ -702,6 +702,10 @@ func test_default_title_screen_actions_and_overlay() -> void:
 	_mount(title)
 	title.bind(env.ctx, env.ctx.flow, registry)
 	assert_eq(title._title_label.text, "Test Title")
+	# Default title screen must never stamp kit branding onto a ported game.
+	for child in title._title_label.get_parent().get_children():
+		if child is Label:
+			assert_false("VN PORT KIT" in (child as Label).text, "no kit branding in title UI")
 	assert_eq(title._buttons["new_game"].text, "はじめから")
 	assert_true(title._buttons["continue"].disabled)
 	assert_true(title._buttons["load"].disabled)

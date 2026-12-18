@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added — Unified playable workflow, signature preservation and GPU capture
+
+- **`VERIFIED_EXPORT` visual verification & `adopted_ui` allowlist** (`tools/vnkit/proof.py`, `evidence.py`, `imagediff.py`, `audit.py`):
+  - Distinctive screens, unusual menus, HUDs and bespoke interactions in `source_index.direct` can now be verified from a static `source_spec` + real GPU screenshot capture (`VERIFIED_EXPORT`, rejecting blank/uniform PNGs via `imagediff.inspect_png`) without requiring Wine, alongside optional `VERIFIED_DIRECT` original-vs-export comparison.
+  - Optional `source_index.adopted_ui` explicitly allows adopting themed `ui_default` only for genuinely generic utility screens (`component:save_load`, `component:settings`, `component:backlog`, `component:confirm`, `component:pause_menu`, `screen:gallery`), while rejecting core/distinctive screens (`screen:title`, `screen:adv`, `component:stage`, `component:textbox`, `component:choice_list`).
+  - Removed hardcoded `"— VN PORT KIT —"` eyebrow text from `VNTitleScreenDefault` (now opt-in via `VNConfig.extra["title_eyebrow"]`).
+- **Real GPU screenshot capture** (`scripts/capture.sh`, `addons/vnkit/core/vn_game.gd`, `addons/vnkit/devtools/port_smoke.gd`):
+  - Captures real OpenGL3 windowed PNGs (`title.png`, requested `input.captures` or first dialogue line, C/D `port_capture` + case frame, and `captures.json`), supporting both project and `--exported` macOS apps; fails fast if `--capture-dir` is combined with `--headless`.
+- **Mode C/D fine-grained coverage targets** (`port_smoke.gd`, `proof.py`, `port.py`):
+  - Smoke traces emit `obs:<case>:<expect_key>` for all modes and `hit:<id>` from optional `_hits` in Mode C/D `port_smoke()` returns.
+- **Scoped verification & one-shot `vnkit port` CLIs** (`scripts/verify.sh`, `tools/vnkit/port.py`, `cli.py`):
+  - Added `scripts/verify.sh --port-only` and automatic scoped dispatch during iterative non-export `vnkit port` runs when kit files match `build/port/kit-verified.json` (`--export` and `--full-verify` always run full verification).
+  - Added `--init-index`, `--sync-files`, `--status`, `--verify-capture`, `--compare`, `--record-platform`, draft `--preview`, structured recovery `hints`, and `host_capabilities` / `remote_only_pending` → `handoff_partial_pending_remote_native_runs` when only another OS's native run remains.
+
 ### Added — Hardening, global flags, visual diffing and port reference
 
 - Persistent cross-playthrough system flags (`sf.*`) stored in `VNProfile.flags`

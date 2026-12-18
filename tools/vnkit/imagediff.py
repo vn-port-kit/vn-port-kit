@@ -183,6 +183,34 @@ def write_png_rgba(path: Path, width: int, height: int, rgba: bytes) -> None:
     path.write_bytes(out)
 
 
+def inspect_png(path: Path) -> dict:
+    """Validates a PNG screenshot and checks whether it contains non-blank rendered content."""
+    width, height, rgba = decode_png_rgba(path)
+    total_pixels = width * height
+    first = rgba[:4]
+    uniform = True
+    opaque_pixels = 0
+    seen_colors: set[bytes] = set()
+    for off in range(0, len(rgba), 4):
+        px = rgba[off:off + 4]
+        if px[3] > 0:
+            opaque_pixels += 1
+        if uniform and px != first:
+            uniform = False
+        if len(seen_colors) < 16:
+            seen_colors.add(px)
+    is_blank = (opaque_pixels == 0) or (total_pixels > 1 and uniform)
+    return {
+        "width": width,
+        "height": height,
+        "total_pixels": total_pixels,
+        "opaque_pixels": opaque_pixels,
+        "uniform": uniform,
+        "distinct_colors_sampled": len(seen_colors),
+        "is_blank": is_blank,
+    }
+
+
 def compare_png(
     reference: Path,
     actual: Path,

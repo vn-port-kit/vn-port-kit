@@ -148,5 +148,24 @@ def test_selected_checkpoint_only_credits_executed_targets(project):
     assert run.returncode == 0 and "VNKit smoke test: OK (1 cases)" in run.stdout, run.stderr
     [data] = [json.loads(s.removeprefix("VNKit coverage: ")) for s in run.stdout.splitlines()
               if s.startswith("VNKit coverage: ")]
-    assert data["case"] == "late" and set(data["hits"]) == {"ir:main:2", "ir:main:3", "text:right"}
+    assert data["case"] == "late" and set(data["hits"]) == {"ir:main:2", "ir:main:3", "obs:late:lines", "text:right"}
     assert run_game(project, "--", "--smoke", "--case=missing").returncode == 1
+
+
+def test_mode_cd_obs_and_custom_hits_and_headless_capture_rejected(project, tmp_path):
+    (project / "game/world.gd").write_text('''extends Node
+func port_setup(_services: VNContext, _user_dir: String) -> void:
+    pass
+func port_smoke(input: Dictionary) -> Dictionary:
+    return {"coins": 5, "day": int(input.get("day", 1)), "_hits": ["shop/buy", "shop/exact"]}
+''')
+    configure(project, "D", {
+        "shop": {"input": {"day": 2}, "expect": {"coins": 5, "day": 2}},
+    })
+    out = smoke(project)
+    [data] = [json.loads(s.removeprefix("VNKit coverage: ")) for s in out.splitlines()
+              if s.startswith("VNKit coverage: ")]
+    assert set(data["hits"]) == {"obs:shop:coins", "obs:shop:day", "hit:shop/buy", "hit:shop/exact"}
+    # Requesting GPU capture under --headless must fail fast with a clear message.
+    bad = run_game(project, "--", "--smoke", f"--capture-dir={tmp_path / 'caps'}")
+    assert bad.returncode == 1 and "GPU window" in (bad.stdout + bad.stderr)

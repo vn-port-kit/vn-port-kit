@@ -14,13 +14,22 @@ from the repository root.
 ## 1. Full local verification
 
 ```bash
-./scripts/verify.sh
+./scripts/verify.sh             # full kit + port verification (CI & release default)
+./scripts/verify.sh --port-only # fast title-only check (import, smoke, validate-ir, audit)
 ```
 
-Runs, in order: Godot import, headless smoke playthrough of `game/title.tres`,
+Full mode runs, in order: Godot import, headless smoke playthrough of `game/title.tres`,
 GDScript tests, Python tooling tests, IR validation and the project audit.
 
-Result: **all checks passed**.
+Result: **all checks passed** (both full and `--port-only`).
+
+GPU screenshot capture verification:
+
+```bash
+./scripts/capture.sh --out build/port/captures
+```
+
+Runs windowed OpenGL3 (`--rendering-driver opengl3 --windowed`) with `--smoke --capture-dir=...`, saving `title.png`, `starter_line_t_0001.png` (1280×720, non-blank) and `captures.json`. Combining `--headless` and `--capture-dir` fails fast with exit 1.
 
 ## 2. Headless smoke playthrough
 
@@ -67,16 +76,20 @@ uv sync --project tools
 uv run --project tools pytest -q
 ```
 
-Result: **110 passed** with Godot on PATH. This includes temporary projects for A–D,
-negative smoke cases, a two-route plugin story, shop save/load checks, PNG image
-comparison metrics, and the minimal reference port converter.
+Result: **116 passed** with Godot on PATH. This includes temporary projects for A–D,
+negative smoke cases, a two-route plugin story, shop save/load checks with Mode C/D
+`obs:`/`hit:` coverage targets, `VERIFIED_EXPORT` + `adopted_ui` governance, draft
+preview, one-shot `vnkit port` CLIs, PNG inspection/comparison metrics, and the
+minimal reference port converter.
 Without Godot the eight engine fixtures are skipped in the Python job.
 The Linux Godot job runs these fixtures separately.
 
 | File | Covers |
 | --- | --- |
-| `tools/tests/test_evidence.py` | Research reuse, stale or missing evidence, final audit, failed reruns, invalid samples, custom export preset paths, PNG metric enforcement and a synthetic 10,000-unit batch |
-| `tools/tests/test_imagediff.py` | Stdlib PNG decoding across colour types/filters, pixel MAE/RMSE/diff-ratio metrics, visual diff map export and `vnkit compare-images` CLI |
+| `tools/tests/test_evidence.py` | Research reuse, `VERIFIED_EXPORT` inspection (non-blank PNG, `preserved_traits`, `source_spec`), `adopted_ui` allowlist/rejection, stale or missing evidence, final audit, failed reruns, invalid samples, custom export preset paths, PNG metric enforcement and a synthetic 10,000-unit batch |
+| `tools/tests/test_port.py` | `--init-index`, `--sync-files`, `--status`, `--verify-capture`, `--compare`, `--record-platform`, draft `--preview`, `host_capabilities` / `remote_only_pending` handoff, and structured recovery `hints` |
+| `tools/tests/test_games.py` | End-to-end Godot fixtures for Modes A–D (including `obs:`/`hit:` Mode C/D fine-grained targets, negative smoke cases, save/load, multi-route plugins, and `VERIFIED_EXPORT` completion) |
+| `tools/tests/test_imagediff.py` | Stdlib PNG decoding across colour types/filters, `inspect_png` non-blank/uniform checks, pixel MAE/RMSE/diff-ratio metrics, visual diff map export and `vnkit compare-images` CLI |
 | `tools/tests/test_example_converter.py` | Minimal reference port converter (`examples/minimal_port/build_sample.py`) passing `vnkit audit` with zero warnings |
 | `tools/tests/test_ir.py` | condition grammar parity with `VNCondition`, IR field/condition validation, version strictness |
 | `tools/tests/test_xp3.py` | XP3 pack/read/streaming round-trips, compression, determinism, directory pack/extract, indirect index, encrypted detection, corruption, unsafe paths |

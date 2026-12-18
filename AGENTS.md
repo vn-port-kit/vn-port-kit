@@ -30,33 +30,39 @@ test the packaged game in isolation. Compatibility tools are optional aids
 for observing the original. A run under Wine cannot establish native Windows
 compatibility.
 
-## Preserve original fidelity in every mode
+## Preserve game identity and playable fidelity in every mode
 
 **Use the user-supplied original revision as the source of truth for what the
-player sees, hears and can do.** Follow explicit user requests for changes.
-For everything else, preserve the original experience even when a kit default,
-a simpler implementation or a redesign would be more convenient.
+player experiences, hears and can do.** Follow explicit user requests for
+changes. Prioritize shipping a complete, playable native port while strictly
+preserving the game's core content and distinctive identity:
 
-- **Inventory from source.** Identify every screen, interaction and progression
-  state, from startup and the title screen through gameplay, menus and endings.
-  Include changes after saving, loading, unlocking content or finishing a route.
-  Record references, reproduction steps and unknowns in `game/PORT_NOTES.md`.
-- **Recreate the original presentation.** Prefer original artwork, fonts, audio
-  and movies through the converter. Match composition, aspect ratio, typography,
-  animation, transitions and sound cues. Preserve menu order, hit areas, focus,
-  hover, disabled states, shortcuts, back actions and controller navigation where
-  present. Keep the original title screen's behavior, including unusual ways to
-  start play. Never invent a title screen or extra menus where none exist.
-- **Preserve the rules of play.** Match controls, timing, branching, progression,
-  failure paths, unlock conditions and save behavior. Change the implementation
-  or switch modes when a kit limitation would change the game. Keep required
-  platform and localization adaptations minimal and document their effects.
-- **Prove the match.** Reuse original captures. Compare exports at the same
-  resolution and state for each screen and its materially different variants.
-  Replay matched input sequences to check behavior, timing and audio. Record
-  the evidence, differences and retest results in the port notes. If the
-  original cannot run, use available captures and source data, mark unverified
-  details explicitly and continue all independently verifiable work.
+- **Core content and rules (100% preserved).** Keep all story text,
+  translations, choices, branches, session and system flags (`f.*`, `sf.*`),
+  endings, unlocks, original artwork/audio/movies, Mode B/C/D rules and
+  save/load integrity. Never drop routes or invent fake mechanics.
+- **Distinctive game identity (`source_index.direct` — never flatten).**
+  Unusual menu structures, title screens, characteristic HUDs, custom textbox
+  or choice layouts, bespoke gameplay UI/mini-games and signature interactions
+  define the title. **Never arbitrarily redesign them or replace them with
+  `ui_default`.** Recreate them from static source specs (layout, coordinates,
+  assets, hit areas, shortcuts, states) and verify real GPU screenshots via
+  `./scripts/capture.sh` + `vnkit port --verify-capture` (`VERIFIED_EXPORT`),
+  or `vnkit port --compare` (`VERIFIED_DIRECT`) when original captures exist.
+- **Generic utility UI (optional `source_index.adopted_ui`).** Only genuinely
+  generic utility screens (`component:save_load`, `component:settings`,
+  `component:backlog`, `component:confirm`, `component:pause_menu`,
+  `screen:gallery`) may adopt themed `ui_default` (no kit branding) when the
+  original utility screen is standard, with a rationale recorded in
+  `source_index.json` (`adopted_ui`). Core/signature UI (`screen:title`,
+  `screen:adv`, `component:stage`, `component:textbox`,
+  `component:choice_list`) is never allowed in `adopted_ui`.
+- **Inventory and verify from source first.** Identify every screen,
+  interaction and progression state from static source data in
+  `game/source_index.json` and `game/PORT_NOTES.md`. Run the original only when
+  static inspection leaves a specific runtime question unanswered — never block
+  verification on Wine when static specs and exported GPU captures already prove
+  preservation.
 
 ## Scale verification to the game
 
@@ -93,10 +99,15 @@ for evidence formats, examples and invalidation rules.
 - Work toward a playable path first. Implement progression, failure, saves and
   unlocks before polishing isolated effects. Keep unrelated redesigns, upscaling
   and refactoring out of scope unless requested.
-- Use a focused test after a local edit. At a playable milestone run the
-  [preview workflow](docs/AGENT_WORKFLOW.md#iteration-and-release). Run full
-  verification and selected exports after the last relevant change. The full
-  port workflow already runs `scripts/verify.sh`.
+- Use a focused test after a local edit (`./scripts/verify.sh --port-only` or
+  `vnkit port --converter ... --preview`). Non-export `vnkit port` iterations
+  automatically skip kit self-tests when kit files are unchanged; `--export`
+  and `--full-verify` always run full `scripts/verify.sh`.
+- When `vnkit port --status` reports `next_action: "handoff_partial_pending_remote_native_runs"`
+  (every unit and the local host target are verified, and only another OS's
+  native run remains, e.g. Windows from a macOS host), stop cleanly and hand
+  off the verified build plus the remaining remote target instead of retrying
+  Wine or local emulators.
 - Record the failed hypothesis, evidence and next action. After two attempts
   with the same outcome and no new information, change approach or park that
   item and continue independent work. Resume it when an input, hypothesis or
@@ -211,7 +222,8 @@ tools/vnkit/           contract tooling: audit, validate-ir, text CSV, XP3
 tools/tests/           Python tests for the tooling
 tests/                 headless GDScript test suite (runtime/UI contracts)
 docs/                  IR_SPEC, UI_CONTRACTS, ADAPTERS, DESIGN, PORTING_GUIDE
-scripts/verify.sh      local full verification (import, smoke, tests, audit)
+scripts/verify.sh      full verification (`--port-only` for fast title-only checks)
+scripts/capture.sh     real GPU PNG screenshot capture (OpenGL3 windowed / exported app)
 scripts/export.sh      macOS + Windows exports
 ```
 
@@ -264,9 +276,12 @@ Before step 1, confirm translation languages as described above.
      uses generic values; every port needs its own user dir/bundle id).
    - Keep `project.godot` window viewport/stretch in sync with the original
      design resolution (`base_resolution` is metadata only).
-6. **Validate the conversion early.** Run Godot import, smoke and `vnkit audit`.
-   Use the default UI as temporary scaffolding when useful. Resolve missing
-   text, stale IDs, asset references and plugin registration issues.
+6. **Validate the conversion early.** Use `vnkit port --init-index` to scaffold
+   `game/source_index.json` (and `--sync-files` if `original/` changes), then
+   iterate with `vnkit port --converter tools/build_<title>.py --preview`. Draft
+   preview lets you run conversion, smoke and audit even while `source_index.json`
+   or `checks.json` is still being filled in. Resolve missing text, stale IDs,
+   asset references and plugin registration issues.
 7. **Translate into the confirmed languages.** Skip this step for an
    original-language-only port. Follow the image review and translation
    rules above for graphical labels. For text tables use
@@ -275,11 +290,57 @@ Before step 1, confirm translation languages as described above.
    `__ui.*` keys localise the default UI; `__var.<name>` localises variable
    defaults. Keep markup (`[ruby=...]...[/ruby]`, `[br]`, `[w=...]`, `[wc]`,
    `[b]`, `[i]`, `[color=...]`) intact.
-8. **Reproduce every original screen and interaction.** Replace components
-   or entire screens via `ui_overrides` using `docs/UI_CONTRACTS.md`. Only
-   retain a default component in the shipped UI when the evidence shows it
-   matches the original or the user explicitly requested it.
-9. **Verify, export, compare with the original, fix discrepancies and retest.**
+8. **Preserve distinctive screens and menus; adopt generic utility UI only where appropriate.**
+   Implement every distinctive screen, title menu, custom HUD, choice layout
+   and bespoke interaction via `ui_overrides` (`docs/UI_CONTRACTS.md`) or
+   Mode B/C/D scenes — never replace them with `ui_default`. For genuinely
+   generic utility screens (`component:save_load`, `component:settings`,
+   `component:backlog`, `component:confirm`, `component:pause_menu`,
+   `screen:gallery`), you may adopt themed `ui_default` by recording a rationale
+   in `source_index.json`'s `adopted_ui` map.
+9. **Verify, capture GPU screenshots, export and record evidence.** Run
+   `./scripts/capture.sh` to capture real rendered PNGs, visually inspect each
+   screenshot for layout/clipping/distinctive traits, and record evidence with
+   `vnkit port --verify-capture` (or `--compare` if you have original captures)
+   and `vnkit port --record-platform`. Check progress anytime with
+   `vnkit port --status`.
+
+### Quick CLI cheat sheet
+
+```bash
+# 1. Inspect original/ and check current progress + actionable hints
+uv run --project tools vnkit port --status
+
+# 2. Scaffold or sync game/source_index.json from original/
+uv run --project tools vnkit port --init-index --targets macos,windows
+uv run --project tools vnkit port --sync-files
+
+# 3. Fast development iteration (draft preview + scoped verification)
+uv run --project tools vnkit port --converter tools/build_<title>.py --preview --case <case>
+./scripts/verify.sh --port-only
+
+# 4. Full build + export
+uv run --project tools vnkit port --converter tools/build_<title>.py --export
+
+# 5. Capture real GPU PNGs (never use --headless for screenshots)
+./scripts/capture.sh --out build/port/captures --exported
+
+# 6. Verify distinctive screen from static source_spec + GPU capture (VERIFIED_EXPORT)
+uv run --project tools vnkit port --verify-capture \
+  --unit title --source-spec title-spec --actual build/port/captures/title.png \
+  --checkpoint startup --platform macos --locale ja \
+  --preserved "radial menu" --preserved "original title logo" \
+  --depends game/ui/title.tscn,game/ui/title.gd
+
+# 7. Optional: compare against an original capture PNG (VERIFIED_DIRECT)
+uv run --project tools vnkit port --compare \
+  --unit title --reference title-ref --ref-image build/port/orig-title.png \
+  --actual build/port/captures/title.png --checkpoint startup --platform macos \
+  --depends game/ui/title.tscn,game/ui/title.gd
+
+# 8. Bind a native isolated platform run log to the current export digest
+uv run --project tools vnkit port --record-platform macos --log build/port/macos-smoke.log
+```
 
 ## A/B data contract (C shares text and manifest validation)
 
@@ -330,58 +391,64 @@ or unverified, report the port as partial and identify the remaining work.
 Document explicit user-approved changes separately from unresolved gaps.
 
 For an actual port run the following with the reviewed converter, resolve all
-failures and compare to the original on target platforms. The agent should
-provide local game artifacts and describe tested behavior in the user’s language.
+failures, visually inspect real GPU captures of distinctive screens, and verify
+locally runnable targets. The agent should provide local game artifacts and
+describe tested behavior in the user’s language.
 
 ```bash
 uv run --project tools vnkit port --converter tools/build_title.py --export
-# Compare the exports and record actual results in one or more batches.
-uv run --project tools vnkit port --record build/port/batch.json
+./scripts/capture.sh --out build/port/captures --exported
+# Inspect captures and record VERIFIED_EXPORT / VERIFIED_DIRECT / platform runs:
+uv run --project tools vnkit port --verify-capture ...
+uv run --project tools vnkit port --record-platform macos --log build/port/macos-smoke.log
+uv run --project tools vnkit port --status
 uv run --project tools vnkit audit --fidelity --json
 ```
 
-For kit work and each port the project checks must pass:
+For kit work and release checks, full verification must pass:
 
 ```bash
 ./scripts/verify.sh
 ```
 
-which runs, in order:
-
-```bash
-godot --headless --path . --import
-godot --headless --path . -- --smoke        # runs configured observations in isolated storage
-godot --headless --path . --script res://tests/run_tests.gd
-uv sync --project tools
-uv run --project tools pytest -q
-uv run --project tools vnkit validate-ir --config game/title.tres
-uv run --project tools vnkit audit --root . --config res://game/title.tres
-```
+(During title-only iteration where `addons/vnkit/` and `tools/vnkit/` are
+unchanged, `./scripts/verify.sh --port-only` runs import, smoke, `validate-ir`
+and `audit` without re-running the 233 kit self-tests.)
 
 Release checklist (apply service-specific checks where used):
 
 - [ ] Exports run independently of the original and compatibility tools.
-- [ ] Final fidelity audit passes with current evidence. Report direct,
-      automated and by-type counts separately. Any APPROXIMATED, UNVERIFIED
-      or UNSUPPORTED item keeps the port partial.
-- [ ] Every original screen and state in the inventory has a corresponding
-      implementation and comparison evidence, including startup and title UI.
-- [ ] Matched checkpoints and automated cases cover controls, transitions, audio, progression,
-      failure paths, unlocks and persistence. No unintended differences remain.
-- [ ] No temporary kit UI or placeholder behavior remains in the player experience.
+- [ ] Final fidelity audit passes with current evidence. Report
+      `VERIFIED_EXPORT`, `VERIFIED_DIRECT`, `VERIFIED_AUTOMATED` and
+      `VERIFIED_BY_TYPE` counts separately. Any `APPROXIMATED`, `UNVERIFIED`
+      or `UNSUPPORTED` item keeps the port partial.
+- [ ] Every distinctive screen, unusual menu structure, HUD and bespoke
+      interaction in `source_index.direct` is implemented without flattening to
+      `ui_default` and verified via real GPU capture (`VERIFIED_EXPORT` or
+      `VERIFIED_DIRECT`).
+- [ ] Any retained generic utility screen (`component:save_load`,
+      `component:settings`, `component:backlog`, `component:confirm`,
+      `component:pause_menu`, `screen:gallery`) is themed cleanly without kit
+      branding and justified in `source_index.adopted_ui`.
+- [ ] Automated smoke cases cover controls, branching, flags (`f.*`, `sf.*`),
+      progression, failure paths, unlocks and persistence (`ir:`, `text:`,
+      `obs:`, `hit:` targets).
 - [ ] The agent reviewed every image input before generative use and verified
       translated UI artwork, button states and language switching in the export.
 - [ ] `audit` has 0 errors; resolve all warnings or justify them in `game/PORT_NOTES.md`
-- [ ] Each requested target has an isolated native run and log bound to its
-      artifact digest. Include a non-Japanese Windows locale when targeting Windows.
+- [ ] Each target runnable on the current host has an isolated native run and
+      log bound to its artifact digest. Remote targets requiring another OS
+      (e.g. Windows from a macOS host) are clearly reported as pending remote
+      native verification rather than emulated under Wine.
 - [ ] all locales listed in `VNConfig.locales` are complete for scenario text;
       default UI strings translated
 - [ ] save/load/autosave/continue round-trip tested (including any plugin wait)
 - [ ] no `[missing ...]` placeholders; `VNAssetResolver.missing_keys` empty;
       `VNLocalization.missing_ids()` empty
 - [ ] fonts bundled under `game/assets/fonts/` or intentionally OS-dependent
-- [ ] `game/PORT_NOTES.md` records source revision, converter command, known
-      deviations, unresolved fidelity gaps, and save/version caveats
+- [ ] `game/PORT_NOTES.md` records source revision, converter command, adopted
+      generic utility UI, known deviations, unresolved gaps, and save/version
+      caveats
 
 ## Reporting format (for the agent's final handoff)
 

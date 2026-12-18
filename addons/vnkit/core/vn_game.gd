@@ -9,6 +9,7 @@ extends Node
 ## Only this directory may be used for title-owned persistent data.
 var user_dir: String = "user://"
 var smoke: bool = false
+var capture_dir: String = ""
 var case_timeout: Timer
 ## Active context. Mode D deliberately has none.
 var ctx: VNContext = null
@@ -20,8 +21,18 @@ var booted: bool = false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	smoke = "--smoke" in OS.get_cmdline_user_args()
+	var user_args: PackedStringArray = OS.get_cmdline_user_args()
+	smoke = "--smoke" in user_args
+	for arg in user_args:
+		if arg.begins_with("--capture-dir="):
+			capture_dir = arg.trim_prefix("--capture-dir=").strip_edges()
+	if capture_dir != "":
+		smoke = true
 	if smoke:
+		if capture_dir != "" and DisplayServer.get_name() == "headless":
+			printerr("VNKit capture: FAILED (--capture-dir requires a GPU window, not --headless; use scripts/capture.sh)")
+			get_tree().quit(1)
+			return
 		user_dir = "user://_vnkit_smoke/%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 		VNStorage.ensure_dir(user_dir)
 		# A broken scene, script error or hung coroutine must not leave CI waiting.

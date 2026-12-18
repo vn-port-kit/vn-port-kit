@@ -14,6 +14,58 @@ from .jsonio import loads
 
 ARTIFACTS = {"macos": "build/macos/VNPortKit.zip", "windows": "build/windows/VNPortKit.exe"}
 _PRESET_TARGETS = {"macOS": "macos", "Windows Desktop": "windows"}
+ADOPTABLE_UI_IDS = frozenset({
+    "component:save_load",
+    "component:settings",
+    "component:backlog",
+    "component:confirm",
+    "component:pause_menu",
+    "screen:gallery",
+})
+
+
+def local_platform() -> str | None:
+    """Returns the port target name for the current host OS, or None."""
+    system = platform.system()
+    if system == "Darwin":
+        return "macos"
+    if system == "Windows":
+        return "windows"
+    return None
+
+
+def host_capabilities(selected: list[str] | None = None) -> dict[str, str]:
+    """Reports which targets can be natively verified on the current host."""
+    local = local_platform()
+    targets_list = selected if selected is not None else list(ARTIFACTS)
+    caps: dict[str, str] = {}
+    for target in targets_list:
+        if target == local:
+            caps[target] = "native_local"
+        elif local == "macos" and target == "windows":
+            caps[target] = "cross_export_only_requires_windows_host"
+        else:
+            caps[target] = f"requires_{target}_host"
+    return caps
+
+
+def adopted_ui(index: dict) -> dict[str, str]:
+    """Validates optional `source_index.adopted_ui` utility UI adoptions."""
+    raw = index.get("adopted_ui", {})
+    if not isinstance(raw, dict):
+        raise ValueError("source_index.adopted_ui must be an object mapping generic UI ids to reasons")
+    out: dict[str, str] = {}
+    for key, value in raw.items():
+        if key not in ADOPTABLE_UI_IDS:
+            allowed = ", ".join(sorted(ADOPTABLE_UI_IDS))
+            raise ValueError(
+                f"source_index.adopted_ui: {key!r} is a distinctive/core screen and cannot be replaced "
+                f"with generic default UI (allowed generic utility ids: {allowed})"
+            )
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"source_index.adopted_ui[{key!r}]: provide a non-empty rationale")
+        out[key] = value.strip()
+    return out
 
 
 def artifacts(root: Path | None = None) -> dict[str, str]:
@@ -155,7 +207,7 @@ def observed(log: Path, cases: dict) -> dict:
                 raise ValueError("malformed smoke trace")
             case, values = item["case"], item.get("hits")
             if (case in hits or not isinstance(values, list)
-                    or not all(isinstance(v, str) and v.startswith(("ir:", "text:")) for v in values)):
+                    or not all(isinstance(v, str) and v.startswith(("ir:", "text:", "obs:", "hit:")) for v in values)):
                 raise ValueError(f"duplicate or invalid smoke trace: {case}")
             hits[case] = set(values) | {"case:" + case}
     if hits.keys() != cases.keys():
@@ -193,6 +245,30 @@ def comparison(doc, unit, references, selected, root: Path | None = None):
                     and metrics["diff_ratio"] > float(max_diff_ratio)):
                 raise ValueError(
                     f"{unit}: PNG diff_ratio {metrics['diff_ratio']} exceeds max_diff_ratio {max_diff_ratio}"
+                )
+    return doc["actual"]
+
+
+def export_inspection(doc, unit, spec_files, selected, root: Path | None = None):
+    """Validates a structured `VERIFIED_EXPORT` report for a distinctive screen/menu."""
+    traits = doc.get("preserved_traits")
+    if (doc.get("unit") != unit or doc.get("result") != "PASS" or doc.get("issues") != []
+            or doc.get("platform") not in selected
+            or not _fields(doc, ("checkpoint", "locale", "actual"))
+            or doc["actual"] in spec_files
+            or not isinstance(traits, list) or not traits
+            or not all(isinstance(t, str) and t.strip() for t in traits)):
+        raise ValueError(
+            f"{unit}: need structured PASS export inspection with checkpoint, locale, distinct actual capture, "
+            "non-empty preserved_traits and empty issues"
+        )
+    if root is not None:
+        act_path = root / doc["actual"]
+        if act_path.suffix.lower() == ".png" or imagediff.is_png(act_path):
+            info = imagediff.inspect_png(act_path)
+            if info["is_blank"] and not doc.get("allow_uniform", False):
+                raise ValueError(
+                    f"{unit}: exported capture {doc['actual']} appears blank or uniform ({info['width']}x{info['height']})"
                 )
     return doc["actual"]
 

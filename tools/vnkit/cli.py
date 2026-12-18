@@ -28,15 +28,44 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"vnkit {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("port", help="Inspect original input or run a reviewed converter and check the port.")
+    p = sub.add_parser("port", help="Inspect original input, scaffold/sync index, run converter, or record evidence.")
     p.add_argument("--root", default=".")
     action = p.add_mutually_exclusive_group()
+    action.add_argument("--status", action="store_true", help="Print a single-command read-only port progress dashboard")
+    action.add_argument("--init-index", action="store_true", help="Scaffold game/source_index.json from original/")
+    action.add_argument("--sync-files", action="store_true", help="Reconcile original/ files into existing game/source_index.json")
     action.add_argument("--record", help="Record a JSON batch of research files and verification evidence")
+    action.add_argument("--verify-capture", action="store_true", help="Validate an exported GPU capture and record VERIFIED_EXPORT in one step")
+    action.add_argument("--compare", action="store_true", help="Compare original vs exported PNG and record VERIFIED_DIRECT in one step")
+    action.add_argument("--record-platform", metavar="TARGET", help="Record a native isolated platform run (macos|windows) bound to current export")
     action.add_argument("--converter", help="Explicit project-relative tools/build_<title>.py")
+    p.add_argument("--targets", help="Comma-separated targets for --init-index (macos,windows)")
+    p.add_argument("--force", action="store_true", help="Overwrite existing game/source_index.json on --init-index")
     p.add_argument("--export", action="store_true", help="Export after all checks pass")
-    p.add_argument("--preview", action="store_true", help="Development build with declared coverage gaps, no release credit")
+    p.add_argument("--preview", action="store_true", help="Development build (allows draft index / declared coverage gaps, no release credit)")
+    p.add_argument("--full-verify", action="store_true", help="Force full scripts/verify.sh (including kit self-tests)")
     p.add_argument("--case", help="Run only this smoke case in a preview")
     p.add_argument("--idle-timeout", type=int, default=1800, help="Seconds without stage log progress before stopping")
+    # Shared options for --verify-capture / --compare / --record-platform
+    p.add_argument("--unit", help="Source unit id for --verify-capture or --compare")
+    p.add_argument("--source-spec", help="Reusable research id containing static original UI/menu spec (--verify-capture)")
+    p.add_argument("--reference", help="Reusable research id containing original capture (--compare)")
+    p.add_argument("--ref-image", help="Project-relative original capture PNG path (--compare)")
+    p.add_argument("--actual", help="Project-relative exported capture PNG path (--verify-capture / --compare)")
+    p.add_argument("--checkpoint", help="Checkpoint name where capture was taken")
+    p.add_argument("--platform", help="Platform name (macos|windows) for capture verification")
+    p.add_argument("--locale", default="ja", help="Locale used for capture or platform run")
+    p.add_argument("--preserved", action="append", default=[], help="Distinctive trait/menu element preserved (repeatable, --verify-capture)")
+    p.add_argument("--depends", help="Comma-separated project-relative implementation dependencies")
+    p.add_argument("--inputs", help="Comma-separated input sequence for --compare")
+    p.add_argument("--max-mae", type=float, help="Optional max PNG MAE threshold for --compare")
+    p.add_argument("--max-diff-ratio", type=float, help="Optional max PNG diff ratio threshold for --compare")
+    p.add_argument("--pixel-tolerance", type=int, default=0, help="Optional per-channel tolerance (0..255) for --compare")
+    p.add_argument("--diff-out", help="Optional visual diff PNG path for --compare")
+    p.add_argument("--allow-resize", action="store_true", help="Allow dimension mismatch in --compare")
+    p.add_argument("--allow-uniform", action="store_true", help="Allow single-colour capture in --verify-capture")
+    p.add_argument("--log", help="Project-relative native run log path for --record-platform")
+    p.add_argument("--os", dest="os_name", help="OS version string for --record-platform")
     p.set_defaults(func=_cmd_port)
 
     # audit
@@ -93,11 +122,86 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _cmd_port(args: argparse.Namespace) -> int:
-    from .port import workflow
+def _split_csv(value: str | None) -> list[str]:
+    if not value:
+        return []
+    return [item.strip() for item in value.split(",") if item.strip()]
 
-    result = workflow(Path(args.root), args.converter, args.export, args.record,
-                      preview=args.preview, case=args.case, idle_timeout=args.idle_timeout)
+
+def _cmd_port(args: argparse.Namespace) -> int:
+    from . import port
+
+    root = Path(args.root)
+    if args.status:
+        result = port.port_status(root)
+    elif args.init_index:
+        targets = _split_csv(args.targets) if args.targets else None
+        result = port.init_index(root, targets=targets, force=args.force)
+    elif args.sync_files:
+        result = port.sync_files(root)
+    elif args.verify_capture:
+        missing = [k for k in ("unit", "source_spec", "actual", "checkpoint", "platform", "depends") if not getattr(args, k)]
+        if missing or not args.preserved:
+            raise ValueError(
+                "--verify-capture requires --unit, --source-spec, --actual, --checkpoint, --platform, "
+                "--depends and at least one --preserved trait"
+            )
+        result = port.verify_capture(
+            root,
+            unit=args.unit,
+            source_spec=args.source_spec,
+            actual=args.actual,
+            checkpoint=args.checkpoint,
+            platform_name=args.platform,
+            locale=args.locale,
+            preserved=args.preserved,
+            depends=_split_csv(args.depends),
+            allow_uniform=args.allow_uniform,
+        )
+    elif args.compare:
+        missing = [k for k in ("unit", "reference", "ref_image", "actual", "checkpoint", "platform", "depends") if not getattr(args, k)]
+        if missing:
+            raise ValueError(
+                "--compare requires --unit, --reference, --ref-image, --actual, --checkpoint, --platform and --depends"
+            )
+        result = port.record_compare(
+            root,
+            unit=args.unit,
+            reference=args.reference,
+            ref_image=args.ref_image,
+            actual=args.actual,
+            checkpoint=args.checkpoint,
+            platform_name=args.platform,
+            locale=args.locale,
+            depends=_split_csv(args.depends),
+            inputs=_split_csv(args.inputs),
+            max_mae=args.max_mae,
+            max_diff_ratio=args.max_diff_ratio,
+            pixel_tolerance=args.pixel_tolerance,
+            diff_out=args.diff_out,
+            allow_resize=args.allow_resize,
+        )
+    elif args.record_platform:
+        if not args.log:
+            raise ValueError("--record-platform requires --log <project-relative-log-path>")
+        result = port.record_platform(
+            root,
+            target=args.record_platform,
+            log=args.log,
+            os_name=args.os_name,
+            locale=args.locale,
+        )
+    else:
+        result = port.workflow(
+            root,
+            args.converter,
+            args.export,
+            args.record,
+            preview=args.preview,
+            case=args.case,
+            idle_timeout=args.idle_timeout,
+            full_verify=args.full_verify,
+        )
     print(json.dumps(result, ensure_ascii=False))
     return int(not result["ok"])
 

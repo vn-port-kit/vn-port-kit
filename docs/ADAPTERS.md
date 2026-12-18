@@ -32,8 +32,14 @@ uv run --project tools pytest
 
 | Command | Purpose |
 | --- | --- |
-| `vnkit port [--converter tools/build_title.py] [--export]` | Inspect source or run the full port workflow and persist diagnostics. |
-| `vnkit port --record build/port/batch.json` | Register a [batch of research or comparisons](AGENT_WORKFLOW.md#record-research-and-comparisons-in-batches). |
+| `vnkit port --status` | Print a read-only progress dashboard with `host_capabilities`, `adopted_ui`, `hints` and `next_action`. |
+| `vnkit port --init-index [--targets macos,windows]` | Scaffold `game/source_index.json` directly from `original/` with exact SHA-256 revision and file map. |
+| `vnkit port --sync-files` | Reconcile added/removed `original/` files into an existing `game/source_index.json` without wiping units. |
+| `vnkit port [--converter tools/build_title.py] [--preview] [--export] [--full-verify]` | Inspect source or run the port workflow (draft/strict preview, scoped `--port-only` verify, or full verify + export). |
+| `vnkit port --verify-capture --unit U --source-spec S --actual P --checkpoint C --platform T --preserved "..." --depends ...` | Inspect a real GPU capture (`imagediff.inspect_png`) and record `VERIFIED_EXPORT` in one step. |
+| `vnkit port --compare --unit U --reference R --ref-image REF --actual ACT --checkpoint C --platform T --depends ...` | Diff original vs exported PNG and record `VERIFIED_DIRECT` in one step. |
+| `vnkit port --record-platform <macos\|windows> --log <path>` | Bind a native isolated platform run log to the current export artifact SHA-256. |
+| `vnkit port --record build/port/batch.json` | Register a [bulk JSON batch of research or evidence](AGENT_WORKFLOW.md#record-research-and-comparisons-in-batches). |
 | `vnkit audit --fidelity --json` | Check the local port export, coverage and verification status of each source unit. |
 | `vnkit audit --root . --config res://game/title.tres` | Cross-check config, IR, text, manifest, assets, speakers, UI overrides and plugin registration. Exit code 1 on errors. |
 | `vnkit validate-ir <file-or-dir>` | Validate `.vns` documents structurally; exit code 1 on errors. |

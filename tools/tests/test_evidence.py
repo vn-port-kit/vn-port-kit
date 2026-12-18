@@ -326,3 +326,128 @@ def test_custom_export_paths_from_export_presets_and_png_metrics(project):
         "comparison": "build/port/comparison.json", "depends": ["game/title.tscn"],
     }})
     assert not res["ok"] and "dimensions mismatch" in str(res["errors"])
+
+
+def test_verified_export_adopted_ui_and_one_shot_clis(project, capsys):
+    from vnkit import port as port_mod
+    from vnkit.imagediff import write_png_rgba
+
+    # Allow generic utility UI adoption, reject replacing distinctive/core screens.
+    index_path = project / "game/source_index.json"
+    index = json.loads(index_path.read_text())
+    index["adopted_ui"] = {"screen:title": "skip title"}
+    index_path.write_text(json.dumps(index))
+    assert not workflow(project)["ok"]
+
+    index["adopted_ui"] = {"component:settings": "original only has volume and speed sliders"}
+    index_path.write_text(json.dumps(index))
+    run(project)
+
+    # Record static source_spec research (no Wine screenshot needed).
+    assert batch(project, research={"ui_spec": ["build/port/catalog.json"]})["ok"]
+
+    # Blank/uniform PNG must be rejected by --verify-capture.
+    blank_png = project / "build/port/blank.png"
+    write_png_rgba(blank_png, 4, 4, bytes([10, 10, 10, 255] * 16))
+    with pytest.raises(ValueError, match="blank or uniform"):
+        port_mod.verify_capture(
+            project, unit="title", source_spec="ui_spec", actual="build/port/blank.png",
+            checkpoint="startup", platform_name="macos", locale="ja",
+            preserved=["custom ring menu"], depends=["game/title.tscn"],
+        )
+
+    # Real non-blank rendered PNG passes --verify-capture and satisfies `direct` without Wine.
+    good_png = project / "build/port/export-title.png"
+    write_png_rgba(good_png, 2, 2, bytes([10, 20, 40, 255, 250, 210, 120, 255, 10, 20, 40, 255, 10, 20, 40, 255]))
+    assert main([
+        "port", "--root", str(project), "--verify-capture",
+        "--unit", "title", "--source-spec", "ui_spec", "--actual", "build/port/export-title.png",
+        "--checkpoint", "startup", "--platform", "macos", "--locale", "ja",
+        "--preserved", "ring menu layout", "--preserved", "route unlock title emblem",
+        "--depends", "game/title.tscn",
+    ]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["ok"] and out["evidence"]["counts"]["VERIFIED_EXPORT"] == 1
+
+    # Complete automated/by-type units + one-shot --record-platform for both targets.
+    assert batch(project, units={
+        "a": {"status": "VERIFIED_AUTOMATED", "case": "buy"},
+        "edge": {"status": "VERIFIED_AUTOMATED", "case": "exit"},
+        "b": {"status": "VERIFIED_BY_TYPE", "representative": "a"},
+        "c": {"status": "VERIFIED_BY_TYPE", "representative": "a"},
+    })["ok"]
+    for target in ("macos", "windows"):
+        log_rel = f"build/port/{target}-native.log"
+        (project / log_rel).write_text("VNKit smoke test: OK")
+        assert main(["port", "--root", str(project), "--record-platform", target, "--log", log_rel]) == 0
+        capsys.readouterr()
+
+    assert main(["audit", "--root", str(project), "--fidelity", "--json"]) == 0
+    stats = json.loads(capsys.readouterr().out)["stats"]
+    assert stats["VERIFIED_EXPORT"] == 1 and stats["VERIFIED_AUTOMATED"] == 2 and stats["VERIFIED_BY_TYPE"] == 2
+
+    # Editing a declared dependency invalidates VERIFIED_EXPORT cleanly.
+    (project / "game/title.tscn").write_text("changed title layout")
+    assert main(["port", "--root", str(project), "--status"]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["ok"] and "title" in status["evidence"]["examples_pending"]
+
+
+def test_remote_only_pending_signals_clean_partial_handoff(project, monkeypatch, capsys):
+    from vnkit import proof as proof_mod
+    from vnkit.imagediff import write_png_rgba
+
+    monkeypatch.setattr(proof_mod, "local_platform", lambda: "macos")
+    run(project)
+    assert batch(project, research={"ui_spec": ["build/port/catalog.json"]})["ok"]
+    write_png_rgba(project / "build/port/cap.png", 2, 1, bytes([10, 20, 30, 255, 220, 200, 120, 255]))
+    assert main([
+        "port", "--root", str(project), "--verify-capture",
+        "--unit", "title", "--source-spec", "ui_spec", "--actual", "build/port/cap.png",
+        "--checkpoint", "startup", "--platform", "macos", "--locale", "ja",
+        "--preserved", "custom title menu", "--depends", "game/title.tscn",
+    ]) == 0
+    capsys.readouterr()
+    assert batch(project, units={
+        "a": {"status": "VERIFIED_AUTOMATED", "case": "buy"},
+        "edge": {"status": "VERIFIED_AUTOMATED", "case": "exit"},
+        "b": {"status": "VERIFIED_BY_TYPE", "representative": "a"},
+        "c": {"status": "VERIFIED_BY_TYPE", "representative": "a"},
+    })["ok"]
+    (project / "build/port/mac.log").write_text("VNKit smoke test: OK")
+    assert main(["port", "--root", str(project), "--record-platform", "macos", "--log", "build/port/mac.log"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["evidence"]["remote_only_pending"] is True
+    assert payload["next_action"] == "handoff_partial_pending_remote_native_runs"
+
+
+def test_mode_cd_obs_and_hit_targets_allow_multiple_units_in_one_case(project):
+    index = json.loads((project / "game/source_index.json").read_text())
+    (project / "game/checks.json").write_text('{"buy":{"expect":{"coins":5,"day":1}},"exit":{"expect":{"done":true}}}')
+    coverage = {
+        "revision": index["revision"],
+        "mapped": {
+            "title": "case:buy",
+            "a": "obs:buy:coins",
+            "b": "obs:buy:day",
+            "c": "hit:shop/discount",
+            "edge": "case:exit",
+        },
+        "unsupported": [],
+        "unresolved": [],
+    }
+    (project / "tools/build_shop.py").write_text(
+        f'from pathlib import Path\nPath("game/coverage.json").write_text({json.dumps(coverage)!r})'
+    )
+    (project / "scripts/verify.sh").write_text(
+        'echo \'VNKit coverage: {"case":"buy","hits":["obs:buy:coins","obs:buy:day","hit:shop/discount"]}\'\n'
+        'echo \'VNKit coverage: {"case":"exit","hits":["obs:exit:done"]}\'\n'
+    )
+    run(project)
+    res = batch(project, units={
+        "a": {"status": "VERIFIED_AUTOMATED", "case": "buy"},
+        "b": {"status": "VERIFIED_AUTOMATED", "case": "buy"},
+        "c": {"status": "VERIFIED_AUTOMATED", "case": "buy"},
+        "edge": {"status": "VERIFIED_AUTOMATED", "case": "exit"},
+    })
+    assert res["ok"] and res["evidence"]["counts"]["VERIFIED_AUTOMATED"] == 4
