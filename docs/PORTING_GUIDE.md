@@ -71,7 +71,8 @@ see `original/README.md`). If it is empty, ask the user to add the game files
 before porting. Use reverse-engineering tooling (REA or equivalent) on
 `original/` to inspect archives, scripts, text, assets, variables and gameplay.
 Then write a deterministic converter under `tools/build_<title>.py` that reads
-from `original/` and commit the generated `game/data/` and `game/assets/`. The
+from `original/` and writes the generated `game/data/` and `game/assets/`
+locally on disk (do not `git commit` or `git push` game data/assets). The
 converter is the only place that knows the original engine; it must:
 
 - decode original encodings (CP932/Shift-JIS, UTF-16, …) to UTF-8;

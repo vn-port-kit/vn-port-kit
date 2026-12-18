@@ -18,7 +18,8 @@ manifest.json      logical asset keys -> res:// paths
 
 The runtime never parses original engines, archives or script formats. The
 converter is the only engine-specific code; investigation can be interactive
-(REA or equivalent), but the converter must be reproducible and committed.
+(REA or equivalent), but the converter must be reproducible and saved locally on
+disk (never auto-commit or push title files to a remote repository).
 
 ## 1. CLI contract tooling
 
