@@ -17,16 +17,16 @@ func test_default_scene_table_is_complete_and_loadable() -> void:
 func test_registry_resolution_and_overrides() -> void:
 	var cfg := VNConfig.new()
 	cfg.ui_overrides = {
-		"screen:title": "res://demo/ui/title_screen.tscn",
-		"component:textbox": "res://demo/ui/textbox_view.gd",
+		"screen:title": "res://addons/vnkit/ui_default/screens/title_screen.tscn",
+		"component:textbox": "res://addons/vnkit/ui_default/components/textbox_view.gd",
 		"component:backlog": "res://does/not/exist.tscn",
 	}
 	var registry := VNRegistry.new()
 	registry.setup(cfg, VNUiIds.default_scenes())
 	assert_true(registry.is_overridden("screen:title"))
-	assert_eq(registry.resolve("screen:title"), "res://demo/ui/title_screen.tscn")
+	assert_eq(registry.resolve("screen:title"), "res://addons/vnkit/ui_default/screens/title_screen.tscn")
 	assert_true(registry.is_overridden("component:textbox"))
-	assert_eq(registry.resolve("component:textbox"), "res://demo/ui/textbox_view.gd")
+	assert_eq(registry.resolve("component:textbox"), "res://addons/vnkit/ui_default/components/textbox_view.gd")
 	# Missing override paths fall back to the default and are reported.
 	assert_false(registry.is_overridden("component:backlog"))
 	assert_eq(registry.resolve("component:backlog"), VNUiIds.UI_ROOT + "components/backlog_view.tscn")
@@ -43,7 +43,7 @@ func test_registry_resolution_and_overrides() -> void:
 
 func test_registry_instantiates_scenes_and_scripts() -> void:
 	var cfg := VNConfig.new()
-	cfg.ui_overrides = {"screen:title": "res://demo/ui/title_screen.tscn", "component:textbox": "res://demo/ui/textbox_view.gd"}
+	cfg.ui_overrides = {"screen:title": "res://addons/vnkit/ui_default/screens/title_screen.tscn", "component:textbox": "res://addons/vnkit/ui_default/components/textbox_view.gd"}
 	var registry := VNRegistry.new()
 	registry.setup(cfg, VNUiIds.default_scenes())
 

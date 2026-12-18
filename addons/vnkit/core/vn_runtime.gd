@@ -10,7 +10,7 @@ extends RefCounted
 ## Execution is re-entrancy safe: intent methods may be called synchronously from
 ## inside event handlers (for example an immediate-skip UI) without double-stepping.
 
-enum State { IDLE, RUNNING, WAIT_INPUT, WAIT_CHOICE, WAIT_TIMER, WAIT_PLUGIN, FINISHED }
+enum State { IDLE, RUNNING, WAIT_INPUT, WAIT_CHOICE, WAIT_TIMER, WAIT_PLUGIN, FINISHED, FAILED }
 
 const _EMPTY_WAIT: Dictionary = {"kind": "", "pc": -1, "remaining": 0.0}
 
@@ -39,7 +39,7 @@ func _init(p_ctx: VNContext) -> void:
 
 ## Returns `true` while a script is loaded (including waiting states).
 func is_active() -> bool:
-	return state_id != State.IDLE and state_id != State.FINISHED
+	return state_id not in [State.IDLE, State.FINISHED, State.FAILED]
 
 
 ## Returns `true` when the runtime waits for an `advance` intent.
@@ -79,7 +79,7 @@ func start(script_id: String = "", label: String = "") -> bool:
 	state_id = State.RUNNING
 	ctx.bus.script_started.emit(StringName(script_id), StringName(label))
 	_run()
-	return true
+	return state_id != State.FAILED
 
 
 ## Stops execution and unloads the current script.
@@ -93,7 +93,7 @@ func stop() -> void:
 
 ## Advances play time and timers. Called every frame by the `VN` autoload.
 func tick(delta: float) -> void:
-	if delta <= 0.0 or state_id == State.IDLE or state_id == State.FINISHED:
+	if delta <= 0.0 or not is_active():
 		return
 	state.playtime += delta
 	if state_id == State.WAIT_TIMER:
@@ -268,11 +268,13 @@ func _run() -> void:
 	while state_id == State.RUNNING:
 		guard += 1
 		if guard > 1000000:
-			VNLog.error("VNRuntime: instruction guard exceeded (infinite loop without waits?)")
-			_finish()
+			_fail("instruction guard exceeded (infinite loop without waits?)")
 			break
 		if current_script == null or state.pc < 0 or state.pc >= current_script.instructions.size():
-			_finish()
+			if ctx.strict_checks:
+				_fail("no explicit ending at instruction %d" % state.pc)
+			else:
+				_finish()
 			break
 		var pc: int = state.pc
 		var ins: Dictionary = current_script.instructions[pc]
@@ -437,6 +439,9 @@ func _begin_choice(ins: Dictionary, pc: int) -> void:
 			item.plain = VNText.plain_text(resolved)
 			items.append(item)
 	if items.is_empty():
+		if ctx.strict_checks:
+			_fail("no selectable options at instruction %d" % pc)
+			return
 		VNLog.warn("VNRuntime: choice at pc %d has no selectable options; skipping" % pc)
 		choice_items = []
 		_waiting_pc = -1
@@ -467,6 +472,9 @@ func _begin_plugin(ins: Dictionary, pc: int) -> void:
 
 func _dispatch_plugin(id: String, args: Dictionary, _var_name: String) -> void:
 	var handler: Variant = ctx.plugins.get(id, null)
+	if ctx.strict_checks and (not (handler is Callable) or not handler.is_valid()):
+		_fail("missing handler for plugin '%s'" % id)
+		return
 	if handler == null:
 		VNLog.warn("VNRuntime: no handler registered for plugin '%s'; completing with null" % id)
 		complete_plugin(null)
@@ -571,7 +579,11 @@ func _play_voice(line: VNSayLine) -> void:
 
 func _fail(message: String) -> void:
 	VNLog.error("VNRuntime: " + message)
-	_finish()
+	state_id = State.FAILED
+	choice_items = []
+	_waiting_pc = -1
+	state.wait = _EMPTY_WAIT.duplicate()
+	ctx.bus.script_failed.emit(message)
 
 
 func _finish() -> void:

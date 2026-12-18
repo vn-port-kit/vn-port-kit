@@ -7,6 +7,8 @@ extends RefCounted
 ## autoload adds an [VNAudioDirector] (via [param audio_parent]) and registers the
 ## title's plugin handlers. UI layers receive the context from the flow / app root.
 
+## Fail closed on missing gameplay during automated checks.
+var strict_checks: bool = false
 ## Static title configuration.
 var config: VNConfig
 ## Semantic event bus shared by core, UI and tools.
@@ -58,6 +60,7 @@ var settings: VNSettings:
 static func create(p_config: VNConfig, opts: Dictionary = {}) -> VNContext:
 	var ctx := VNContext.new()
 	ctx.config = p_config
+	ctx.strict_checks = bool(opts.get("strict_checks", false))
 	ctx.user_dir = str(opts.get("user_dir", "user://"))
 	if opts.has("rng_seed"):
 		ctx.initial_seed = int(opts["rng_seed"])
@@ -78,11 +81,10 @@ static func create(p_config: VNConfig, opts: Dictionary = {}) -> VNContext:
 	ctx.assets.load_manifest(p_config.data_root)
 	ctx.loc = VNLocalization.new()
 	ctx.loc.setup(p_config, p_config.data_root)
-	ctx.scripts = VNScriptLibrary.new(p_config.data_root)
 	ctx.profile = VNProfile.new()
 	ctx.profile.setup(ctx.user_dir, p_config)
 	ctx.save = VNSaveService.new()
-	ctx.save.setup(ctx.user_dir, p_config.save_slots)
+	ctx.save.setup(ctx.user_dir, p_config.save_slots, p_config.version)
 
 	# Restore the saved locale preference and forward service signals to the bus.
 	var saved_locale: String = str(ctx.profile.settings.get_value("locale", ""))
@@ -91,8 +93,10 @@ static func create(p_config: VNConfig, opts: Dictionary = {}) -> VNContext:
 	ctx.profile.settings.changed.connect(ctx._on_setting_changed)
 	ctx.loc.locale_changed.connect(ctx._on_locale_changed)
 
-	ctx.runtime = VNRuntime.new(ctx)
-	ctx.flow = VNFlow.new(ctx)
+	if p_config.uses_ir():
+		ctx.scripts = VNScriptLibrary.new(p_config.data_root)
+		ctx.runtime = VNRuntime.new(ctx)
+		ctx.flow = VNFlow.new(ctx)
 	if opts.get("audio_parent") is Node:
 		ctx.attach_audio(opts["audio_parent"])
 	return ctx

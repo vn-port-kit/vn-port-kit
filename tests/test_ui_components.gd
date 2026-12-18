@@ -1,5 +1,5 @@
 extends VNTestCase
-## Headless behavioural tests for the bundled UI components and screens.
+## Headless behavioural tests for the default UI components and screens.
 ##
 ## Nodes are mounted under the SceneTree root and driven synchronously: the tests
 ## call component methods and `_process(delta)` directly, so no frames are needed
@@ -300,16 +300,12 @@ func test_stage_view_tracks_events_and_rebuilds() -> void:
 func test_stage_view_crossfade_cleanup_and_placeholder_upgrade() -> void:
 	env = VNTestEnv.create({"name": "ui_stage2", "configure": Callable(self, "_configure_base"), "create_context": false})
 	env.install_default_text()
-	env.write_manifest({
-		"bg/bg_a": "bg/a.png", "bg/bg_b": "bg/b.png", "cg/cg_a": "cg/a.png", "cg/cg_b": "cg/b.png",
-		"char/mio/smile": "char/mio/smile.png",
-	})
-	env.build_context()
-	# In-memory textures stand in for imported files.
+	# Use an imported texture through the public resolver, without pinning resources.
+	var images: Dictionary = {}
 	for key in ["bg/bg_a", "bg/bg_b", "cg/cg_a", "cg/cg_b", "char/mio/smile"]:
-		var img := Image.create(8, 8, false, Image.FORMAT_RGBA8)
-		img.fill(Color("#88aaff"))
-		env.ctx.assets._cache[env.ctx.assets.path_for("images", key)] = ImageTexture.create_from_image(img)
+		images[key] = "res://icon.svg"
+	env.write_manifest(images)
+	env.build_context()
 	var stage := VNStageView.new()
 	stage.setup(env.ctx)
 	_mount(stage)
@@ -773,14 +769,25 @@ func test_adv_screen_auto_and_skip_modes() -> void:
 # --- Default gallery screen ------------------------------------------------------------
 
 func test_gallery_screen_lists_unlocked_entries() -> void:
-	# Use the real demo data so the manifest contains CGs and BGM.
-	VNTestEnv._counter += 1
-	var dir: String = "user://_vnkit_tests/gallery_%d" % VNTestEnv._counter
-	var ctx: VNContext = VNTestEnv.make_demo_context(dir.path_join("user"))
-	var result: Dictionary = VNTestEnv.play_demo(ctx, 0)
-	assert_true(bool(result["finished"]))
-	var registry := VNRegistry.new()
-	registry.setup(ctx.config, VNUiIds.default_scenes())
+	_make_env()
+	env.write_manifest(
+		{"cg/cg_ending": "res://game/assets/cg/cg_ending.png"},
+		{"bgm/bgm_morning": "res://game/assets/audio/bgm/bgm_morning.ogg",
+			"bgm/bgm_starlight": "res://game/assets/audio/bgm/bgm_starlight.ogg"},
+		{},
+	)
+	env.ctx.assets.load_manifest(env.data_root)
+	env.write_script("main", [
+		{"op": "label", "name": "start"},
+		{"op": "bgm", "id": "bgm_starlight"},
+		{"op": "cg_show", "id": "cg_ending"},
+		{"op": "say", "speaker": "mio", "text": "t_hello"},
+		{"op": "bgm", "id": "bgm_morning"},
+		{"op": "end"},
+	])
+	var ctx: VNContext = env.ctx
+	assert_true(bool(VNTestEnv.play_through(ctx, 0)["finished"]))
+	var registry := _registry()
 	var gallery: VNGalleryScreenDefault = registry.instantiate(VNUiIds.SCREEN_GALLERY) as VNGalleryScreenDefault
 	assert_not_null(gallery)
 	_mount(gallery)
@@ -789,7 +796,7 @@ func test_gallery_screen_lists_unlocked_entries() -> void:
 	assert_eq(gallery.bgm_keys(), PackedStringArray(["bgm/bgm_morning", "bgm/bgm_starlight"]))
 	assert_true(gallery.is_cg_unlocked("cg_ending"))
 	assert_true(gallery.is_bgm_unlocked("bgm_starlight"))
-	assert_true(gallery.is_bgm_unlocked("bgm_morning"), "epilogue BGM was unlocked during the playthrough")
+	assert_true(gallery.is_bgm_unlocked("bgm_morning"))
 	assert_false(gallery.is_cg_unlocked("cg_unknown"))
 	# Tab switching rebuilds the content list.
 	gallery._on_tab("bgm")
@@ -798,17 +805,13 @@ func test_gallery_screen_lists_unlocked_entries() -> void:
 	gallery._on_tab("cg")
 	assert_eq(gallery._tab, "cg")
 	assert_eq(gallery._content.get_child_count(), 1)
+	# A missing texture does not open a viewer; unlock state is still tracked.
 	gallery._open_viewer("cg_ending")
-	assert_not_null(gallery._viewer)
-	gallery._close_viewer()
 	assert_null(gallery._viewer)
 	# Going back returns to the title screen.
 	ctx.flow.start()
 	gallery.go_back()
 	assert_eq(ctx.flow.screen, VNFlow.SCREEN_TITLE)
-	# The gallery node is freed by after_each(); dispose the context afterwards.
-	ctx.dispose()
-	VNStorage.remove_dir(dir)
 
 
 # --- Trace recorder --------------------------------------------------------------------

@@ -1,3 +1,3 @@
-"""VN Port Kit adapter tooling (XP3 archives, KAG compiler, text tables)."""
+"""VN Port Kit contract tooling: audit, IR validation, text tables, XP3 archives."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

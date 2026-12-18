@@ -2,11 +2,20 @@ class_name VNConfig
 extends Resource
 ## Per-title configuration for a VN Port Kit project.
 ##
-## One [VNConfig] resource (usually `res://game/title.tres` for your port; the
-## bundled demo uses `res://demo/title.tres`) describes everything the kit needs
-## to boot a title: metadata, locales, character display names, UI overrides and
-## where data lives. Porters edit this file (or the demo's counterpart) when
-## starting a new title; the addon itself never hardcodes title-specific values.
+## One [VNConfig] resource (`res://game/title.tres`) describes everything the kit
+## needs to boot a title: metadata, locales, character display names, UI overrides
+## and where data lives. Edit this file when porting a title; the addon itself
+## never hardcodes title-specific values.
+
+## A/B run VN scripts. C owns a scene with shared services. D owns its runtime.
+@export_enum("A", "B", "C", "D") var port_mode: String = "A"
+@export_file("*.tscn") var entry_scene: String = ""
+@export_file("*.json") var checks_path: String = ""
+
+
+func uses_ir() -> bool:
+	return port_mode in ["A", "B"]
+
 
 ## Title shown on the title screen and in save metadata.
 @export var title: String = "Untitled VN"
@@ -15,7 +24,8 @@ extends Resource
 ## Game version string, stored in save metadata.
 @export var version: String = "1.0.0"
 
-## Design resolution of the original game. The project stretch mode letterboxes it.
+## Recorded design resolution of the original game. The actual window/stretch
+## size is configured in `project.godot` (`window/size/viewport_*`); keep both in sync.
 @export var base_resolution: Vector2i = Vector2i(1280, 720)
 ## Locales this title ships with. Each locale needs `<data_root>/text/<locale>.json`.
 @export var locales: PackedStringArray = PackedStringArray(["ja"])
@@ -31,9 +41,12 @@ extends Resource
 ## Root folder that holds the actual image/audio files referenced by the manifest.
 @export var asset_root: String = "res://game/assets"
 
-## Logical image key used as the title screen background (for example `ui/title_bg`).
+## Logical image key under `ui/` used as the title screen background (for example
+## `"title_bg"` resolves to manifest key `ui/title_bg`).
 @export var title_background: String = ""
-## Optional key into the manifest's `images` section used as a decorative title logo.
+## Optional logical image key under `ui/` for a decorative title logo (`"title_logo"`
+## resolves to `ui/title_logo`). The default title screen does not draw it; override
+## `screen:title` to render it.
 @export var title_logo: String = ""
 
 ## Character display names, keyed by character id:
@@ -42,7 +55,7 @@ extends Resource
 ## Default values for `[name]`-style text variables. Flags in game state override these.
 @export var default_vars: Dictionary = {}
 
-## Logical UI ids (`screen:title`, `component:textbox`, `transition:flash`, ...) mapped
+## Logical UI ids (`screen:title`, `component:textbox`, ...; see [VNUiIds]) mapped
 ## to scene/script paths. Anything not overridden falls back to the bundled default UI.
 @export var ui_overrides: Dictionary = {}
 

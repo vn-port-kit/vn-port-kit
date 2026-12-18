@@ -66,3 +66,10 @@ func test_manifest_reload_replaces_previous_keys() -> void:
 	assert_true(env.ctx.assets.has_key("images", "bg/b"))
 	env.ctx.assets.clear_cache()
 	assert_true(env.ctx.assets.missing_keys.is_empty())
+
+
+func test_wrong_resource_type_is_recorded() -> void:
+	env.write_manifest({}, {"voice/bad": "res://icon.svg"})
+	env.build_context()
+	assert_null(env.ctx.assets.audio("voice/bad"))
+	assert_true(env.ctx.assets.missing_keys.has("voice/bad"))

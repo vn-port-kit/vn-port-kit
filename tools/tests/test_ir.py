@@ -121,3 +121,15 @@ def test_cross_script_jump_skips_local_label_check():
     errors = ir.validate_document(doc)
     assert len(errors) == 1
     assert "unknown label 'missing'" in errors[0]
+
+
+@pytest.mark.parametrize("bad", [
+    {"op": "jump", "target": ""},
+    {"op": "jump", "target": "start", "script": ""},
+    {"op": "call", "target": " "},
+    {"op": "choice", "options": [{"text": "yes", "target": ""}]},
+    {"op": "if", "target": None, "cond": "true"},
+    {"op": [], "target": {}},
+])
+def test_reject_bad_flow(bad):
+    assert ir.validate_document(_doc([{"op": "label", "name": "start"}, bad]))

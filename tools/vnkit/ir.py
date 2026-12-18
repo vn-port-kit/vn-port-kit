@@ -250,15 +250,20 @@ def validate_document(doc: Any) -> list[str]:
             errors.append(f"instruction {i}: expected an object")
             continue
         op = ins.get("op")
-        if op not in REQUIRED_FIELDS:
+        if not isinstance(op, str) or op not in REQUIRED_FIELDS:
             errors.append(f"instruction {i}: unknown op {op!r}")
             continue
         for field in REQUIRED_FIELDS[op]:
             if field not in ins:
                 errors.append(f"instruction {i} ({op}): missing required field '{field}'")
+        if op in ("jump", "call", "if"):
+            destinations = ("target", "script") if op == "jump" else ("target",)
+            for field in destinations:
+                if field in ins and (not isinstance(ins[field], str) or not ins[field].strip()):
+                    errors.append(f"instruction {i} ({op}): {field} must be a non-empty string")
         if op == "label":
             name = ins.get("name")
-            if not name:
+            if not isinstance(name, str) or not name.strip():
                 errors.append(f"instruction {i}: label name must not be empty")
             elif name in labels:
                 errors.append(f"instruction {i}: duplicate label '{name}'")
@@ -279,6 +284,8 @@ def validate_document(doc: Any) -> list[str]:
                     if not isinstance(opt, dict) or "text" not in opt or "target" not in opt:
                         errors.append(f"instruction {i} (choice): option {oi} needs 'text' and 'target'")
                         continue
+                    if not isinstance(opt["target"], str) or not opt["target"].strip():
+                        errors.append(f"instruction {i} (choice): option {oi} needs a non-empty target")
                     if opt.get("cond") not in (None, ""):
                         cond_error = validate_condition(str(opt["cond"]))
                         if cond_error:

@@ -7,88 +7,65 @@
 [![Godot 4.7.2](https://img.shields.io/badge/Godot-4.7.2-478cbf.svg)](https://godotengine.org)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776ab.svg)](tools/pyproject.toml)
 
-A **Godot 4 starter kit for porting Japanese visual novels (미연시) to macOS and
-multilingual Windows**. It gives you a UI-agnostic VN runtime, a replaceable UI
-skeleton, an offline adapter toolchain, and tests/CI — everything you need to
-start a new port. A complete playable demo is bundled as a reference
-implementation.
+**Put the original game in [original/](original/README.md) and ask the AI agent to port it.**
+Include platform and language preferences. The agent handles the code, configuration, testing and packaging.
 
-## Why this kit
+The agent investigates the source and writes a title-specific converter. Story-driven games can use VN scripts (A) and plugins (B). Simulations, RPGs and action games can run a Godot scene with shared services (C) or their own runtime (D). The agent records behavior from the original, compares observations, fixes failures and repeats the checks. Support depends on the source formats and available evidence. The kit includes no universal converter.
 
-Porting a Japanese VN to Mac + multilingual Windows fails on the same things
-every time: Shift-JIS assumptions, missing CJK fonts, per-title bespoke menus
-and gameplay, and saves that break across engines. VN Port Kit addresses each
-one with a small, explicit design:
+[Agent rules](AGENTS.md) · [Mode selection and checks](docs/AGENT_WORKFLOW.md)
 
-- **One normalised IR, many adapters.** Original scripts compile offline to
+## What is in the kit
+
+- **Shared IR for A/B.** Original scripts compile to
   `.vns` JSON (26 opcodes: flow, dialogue, stage, audio, timers, chapters,
-  plugin hooks). The runtime only executes IR, so adding an engine adapter never
-  touches core or UI. See [docs/IR_SPEC.md](docs/IR_SPEC.md).
+  plugin hooks). The runtime only executes IR; the per-title converter is the
+  only place that knows the original engine. See [docs/IR_SPEC.md](docs/IR_SPEC.md)
+  and [docs/ADAPTERS.md](docs/ADAPTERS.md).
 - **UI skeleton, not UI framework.** Every screen and component is addressed by
-  a logical id (`screen:title`, `component:textbox`, …) and can be overridden
-  per title with a `.tscn` or `.gd`. You only replace what your title needs.
-  See [docs/UI_CONTRACTS.md](docs/UI_CONTRACTS.md).
-- **Unicode end-to-end.** Text is UTF-8/Unicode everywhere; CP932 is decoded
-  only at the adapter boundary. Assets are addressed by ASCII manifest keys, so
-  macOS NFC/NFD and Windows code pages never matter. No registry, no ANSI APIs,
-  no OS locale calls.
-- **Ruby that actually renders.** Godot 4.7's `RichTextLabel` has no ruby tag, so
-  the kit ships `VNTextLabel` + `VNRubyEffect` (pure GDScript): readings are
-  drawn above base glyphs, centred, clamped, and revealed with the typewriter —
-  including on wrapped lines.
-- **Saves that restore instantly.** Game state includes script cursor, call
-  stack, flags, RNG state, stage, audio, backlog and the pending wait; loading
-  re-syncs the stage, audio and pending line/choice/timer/plugin without
-  replaying the script. Autosave on chapter changes and choices, 12 manual
-  slots, PNG thumbnails, schema versioning and corrupt-slot isolation.
-- **Mode B without fighting the runtime.** Gameplay-heavy titles keep their
-  mini games/menus as ordinary Godot scenes. A `plugin` instruction hands
-  control to a registered handler (via `ctx.ui_host`) and resumes the script
-  with a result.
-- **Testable by construction.** `VNContext` runs without a scene tree. The repo
-  ships headless GDScript tests, Python tests for the toolchain, a windowed
-  visual tour that captures screenshots, and CI exporting macOS + Windows builds.
+  a logical id (`screen:title`, `component:textbox`, …) and overridden per title
+  with a `.tscn` or `.gd`. See [docs/UI_CONTRACTS.md](docs/UI_CONTRACTS.md).
+- **Unicode end-to-end.** Text is UTF-8/Unicode everywhere; legacy encodings
+  (CP932/Shift-JIS, …) are decoded only at the converter boundary. Assets are
+  addressed by ASCII manifest keys, so macOS NFC/NFD and Windows code pages never
+  matter.
+- **Ruby that renders.** Godot 4.7's `RichTextLabel` has no ruby tag, so the kit
+  ships `VNTextLabel` + `VNRubyEffect` (pure GDScript): readings drawn above base
+  glyphs, clamped, revealed with the typewriter, including wrapped lines.
+- **Saves that restore instantly.** State includes script cursor, call stack,
+  flags, RNG state, stage, audio, backlog and the pending wait; loading re-syncs
+  stage/audio and the pending line/choice/timer/plugin without replaying.
+  Autosave, 12 manual slots, PNG thumbnails, schema field and corrupt-slot
+  isolation. Note: saves store instruction indices, so re-rendering scripts can
+  invalidate old saves (see `AGENTS.md`).
+- **Mode B without fighting the runtime.** Gameplay-heavy titles keep mini-games
+  and menus as ordinary Godot scenes behind `plugin` instructions, resuming the
+  script with a result.
+- **Contract tooling for agents.** `vnkit audit` cross-checks config, IR, text
+  tables, manifest, assets, speakers, UI overrides and plugin registration;
+  `validate-ir`, the CSV translation workbench and XP3 archive tools cover the
+  rest. `scripts/verify.sh` is the single definition-of-done command.
 
-## Quick start
+## Agent quick start
 
 Requirements: [Godot 4.7.2](https://godotengine.org/download) (standard build)
 and [uv](https://docs.astral.sh/uv/) for the Python tools.
 
-### Use it as a template
+The repository ships a minimal runnable `game/` skeleton (one line of dialogue,
+no assets) so the project boots and the audit passes out of the box. Replace it
+with your ported title following [AGENTS.md](AGENTS.md).
 
 ```bash
-# 1. Scaffold your own title folder (copies demo/ to game/)
-./scripts/new_title.sh
+# 1. Check the starter skeleton (import, smoke playthrough, tests, audit)
+./scripts/verify.sh
 
-# 2. Edit game/title.tres, then build your game data
-uv run --project tools vnkit build-kirikiri <src|--xp3 game.xp3> --out game/data
-
-# 3. Run your title
-godot --path . --import
-godot --path .
-```
-
-The kit's defaults (`VNConfig.data_root`, `asset_root`, `plugins_script`, the
-adapter's `--res-prefix` and the `VN` autoload fallback config path) already
-assume `res://game/...`, the folder where **your** ported title lives. See
-[Porting a title](#porting-a-title) and
-[docs/PORTING_GUIDE.md](docs/PORTING_GUIDE.md) for the full workflow.
-
-### Run the bundled demo
-
-```bash
-# 1. Run the demo title (res://demo/title.tres)
-godot --path . --import
+# 2. Run the starter title
 godot --path .
 
-# 2. Run the test suites
-godot --headless --path . --script res://tests/run_tests.gd
-uv sync --project tools
-uv run --project tools pytest
-uv run --project tools python tools/build_demo.py --check
+# 3. While porting: audit the title contract
+uv run --project tools vnkit audit --root . --config res://game/title.tres
 
-# 3. (Optional) Capture screenshots — needs a display, not --headless
-godot --path . --script res://tests/visual_tour.gd
+# 4. Export macOS + Windows builds
+./scripts/export.sh
 ```
 
 In-game controls: click / `Enter` / `Space` advance (first press completes the
@@ -99,8 +76,10 @@ in debug builds.
 ## How it works
 
 ```
-original data ──(adapter: XP3/KAG → IR)──▶ scripts/*.vns + text/*.json + manifest.json
-                                                   │
+original data ──(per-title converter, written by the agent)──▶ scripts/*.vns
+                                                               text/<locale>.json
+                                                               manifest.json
+                                                    │
 ┌────────────── VN Core (no UI, no scene tree required) ──────────────┐
 │ VNRuntime · VNFlow · VNText · VNLocalization · VNSaveService        │
 │ VNProfile · VNSettings · VNAssetResolver · VNAudioDirector · VNRNG  │
@@ -109,129 +88,74 @@ original data ──(adapter: XP3/KAG → IR)──▶ scripts/*.vns + text/*.js
                 ▼                                     │
 ┌────────────── UI layer (title-owned, replaceable) ─────────────────┐
 │ VNAppRoot · VNRegistry overrides · VNScreenBase contracts          │
-│ default screens/components · VNTheme · demo/ui/* · demo/gameplay/* │
+│ default screens/components · VNTheme · game/ui/* · game/gameplay/* │
 └────────────────────────────────────────────────────────────────────┘
 ```
-
-- **Core** (`addons/vnkit/core/`): `VNRuntime` executes IR; `VNFlow` owns the
-  title ↔ game ↔ gallery flow; services cover text, locale tables, saves,
-  profile/settings, assets and audio. The `VN` autoload (`vn_game.gd`) only boots
-  a `VNContext` from the configured `VNConfig` (`res://demo/title.tres` here, or
-  `res://game/title.tres` for your port), registers plugins and ticks the runtime.
-- **Contracts** (`addons/vnkit/contracts/`): `VNRegistry` (override resolution),
-  `VNScreenBase`, `VNTitleScreen`, `VNAdvScreen`, `VNGalleryScreen`, `VNUiIds`.
-- **Default UI** (`addons/vnkit/ui_default/`): theme, `VNTextLabel` (ruby),
-  stage, textbox, choices, backlog, save/load, settings, pause menu, confirm
-  dialog, starfield, three screens and the app root.
-- **Devtools** (`addons/vnkit/devtools/`): F1 debug overlay and the event trace
-  recorder used for golden tests.
-- **Adapters** (`tools/vnkit/`): KiriKiri/KAG-subset compiler, XP3 reader/writer,
-  text-table CSV workbench and the `vnkit` CLI.
-- **Demo** (`demo/`): the bundled demo title — config (`title.tres`), generated
-  data (`demo/data/`), generated assets (`demo/assets/`), UI overrides
-  (`demo/ui/`) and plugins (`demo/gameplay/`).
 
 ### Repository layout
 
 ```
+AGENTS.md            AI entry contract: workflow, decisions, done criteria
+original/            user-provided original game files (git/Godot-ignored input)
+game/                ported title (skeleton): title.tres, main.tscn, data/, assets/, gameplay/, ui/
 addons/vnkit/
-  core/            VNRuntime, VNFlow, VNText, VNLocalization, VNSaveService, …
-  contracts/       VNRegistry, VNScreenBase, VNTitleScreen, VNAdvScreen, VNGalleryScreen
-  ui_default/      theme, components, screens, app root
-  devtools/        VNDebugOverlay, VNTraceRecorder
-demo/              bundled demo title: title.tres, main.tscn, data/, assets/, ui/, gameplay/
-tests/             GDScript test suite, golden trace, visual tour
-tools/             Python package `vnkit`, CLI, demo source, art/audio generators, tests
-docs/              DESIGN.md, PORTING_GUIDE.md, IR_SPEC.md, ADAPTERS.md, UI_CONTRACTS.md, images/
-.github/workflows/ CI: tests on Linux/macOS/Windows, Python tests, macOS+Windows exports
+  core/              VNRuntime, VNFlow, VNText, VNLocalization, VNSaveService, …
+  contracts/         VNRegistry, VNScreenBase, VNTitleScreen, VNAdvScreen, VNGalleryScreen, VNUiIds
+  ui_default/        theme, components, screens, app root
+  devtools/          VNDebugOverlay, VNTraceRecorder
+tools/
+  vnkit/             audit, ir, texttable, xp3, cli
+  tests/             Python tests for the contract tooling
+tests/               headless GDScript test suite (runtime, UI contracts)
+docs/                DESIGN.md, PORTING_GUIDE.md, IR_SPEC.md, ADAPTERS.md, UI_CONTRACTS.md
+scripts/             verify.sh, export.sh
+.github/workflows/   CI: GDScript tests on Linux/macOS/Windows, Python tests + audit, exports
 ```
-
-The bundled demo keeps its own `demo/` folder so it can stay as a reference or
-be deleted. Your ported title goes in `game/`.
-
-## Porting a title
-
-1. Scaffold your title folder: `./scripts/new_title.sh` copies `demo/` to `game/`
-   and rewrites `res://demo/` → `res://game/` in the copied files and
-   `project.godot`. Edit `game/title.tres` (metadata, locales, characters, UI
-   overrides, plugin script).
-2. Compile the original data:
-   `uv run --project tools vnkit build-kirikiri <src|--xp3 game.xp3> --out game/data`.
-   For non-KiriKiri engines, implement an adapter exposing the same artefacts
-   ([docs/ADAPTERS.md](docs/ADAPTERS.md)).
-3. Translate with the CSV workbench:
-   `vnkit text export-csv` → translate `ko`/`en`/… and `__ui.*` rows →
-   `vnkit text import-csv` (or pass `--translations` to `build-kirikiri`).
-4. Play through with the default skeleton to validate IR, text, manifest and
-   saves before writing any UI code.
-5. Replace only what your title needs via `ui_overrides`: theme, components,
-   screens (see the demo's `demo/ui/title_screen.gd` and `textbox_view.gd` as
-   reference; the scaffold script copies them to `game/ui/`).
-6. Put bespoke gameplay in `game/gameplay/` behind `plugin` instructions (see
-   `demo/gameplay/star_brew.gd` as an example).
-7. Test, export, and check the release checklist in
-   [docs/PORTING_GUIDE.md](docs/PORTING_GUIDE.md).
-
-## Bundled demo (reference implementation)
-
-The bundled demo, **星降るアトリエ (Atelier of Falling Stars)**, is not a mockup.
-It follows the same porting workflow as a real title: its KiriKiri/KAG sources
-are packed into an XP3 archive, compiled to IR by the Python adapter, and played
-by the same runtime and default UI you get as a template. It ships Japanese,
-Korean and English text, ruby, voice, choices, autosave, a Mode B mini game, a
-CG ending and two UI overrides — useful as a reference while porting your own
-title, and safe to delete once you no longer need it.
-
-| Dialogue | Save / load |
-| --- | --- |
-| ![Dialogue](docs/images/adv_dialogue.png) | ![Save slots](docs/images/save_load.png) |
-
-More screenshots (title, ruby, choices, mini game, CG ending, settings, gallery,
-backlog, Korean dialogue) are in [`docs/images/`](docs/images/).
 
 ## Documentation
 
 | Document | Contents |
 | --- | --- |
-| [docs/PORTING_GUIDE.md](docs/PORTING_GUIDE.md) | Step-by-step porting workflow, platform notes, release checklist |
+| [AGENTS.md](AGENTS.md) | Entry contract for AI agents: rules, workflow, data contract, definition of done, reporting |
+| [docs/PORTING_GUIDE.md](docs/PORTING_GUIDE.md) | Detailed porting workflow, config reference, platform notes, release checklist |
 | [docs/DESIGN.md](docs/DESIGN.md) | Architecture, design decisions, limits and future work |
 | [docs/IR_SPEC.md](docs/IR_SPEC.md) | IR v1 opcodes, condition language, text markup, save state schema |
-| [docs/ADAPTERS.md](docs/ADAPTERS.md) | KAG subset, XP3 format support, manifest keys, translation workbench, adding adapters |
+| [docs/ADAPTERS.md](docs/ADAPTERS.md) | Data contract, manifest keys, per-title converter guide, KiriKiri notes, translation workbench |
 | [docs/UI_CONTRACTS.md](docs/UI_CONTRACTS.md) | Logical UI ids, screen/component contracts, ruby rendering, theming, plugin UI |
-| [docs/VERIFICATION.md](docs/VERIFICATION.md) | Test/export/screenshot evidence log for the current revision |
+| [docs/VERIFICATION.md](docs/VERIFICATION.md) | Test/export evidence log for the current revision |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
 
 ## Verification
 
-Everything below is reproducible from a clean checkout; see
-[docs/VERIFICATION.md](docs/VERIFICATION.md) for the full log.
+Local starter and fixture checks are described in
+[docs/VERIFICATION.md](docs/VERIFICATION.md).
 
-- `godot --headless --path . --script res://tests/run_tests.gd` → **116 tests,
-  116 passed** (core, audio, UI components, demo end-to-end with golden trace)
-- `uv run --project tools pytest` → **76 passed** (XP3, text tables, KAG
-  compiler, IR/condition parity, CLI, demo freshness and translation coverage)
-- `uv run --project tools python tools/build_demo.py --check` → `demo/data` is
-  up to date with the demo source
+- `godot --headless --path . -- --smoke` → **OK** (plays the starter title)
+- `godot --headless --path . --script res://tests/run_tests.gd` → **115 tests,
+  115 passed** (core, audio, UI components, registry/contracts)
+- `uv run --project tools pytest -q` → **80 passed** (IR/condition parity, XP3,
+  text tables, CLI, audit)
+- `uv run --project tools vnkit audit --root . --config res://game/title.tres`
+  → `audit ok`
 - Exports: macOS universal `.zip` (x86_64 + arm64, ad-hoc signed) and Windows
-  x64 `.exe`; the exported macOS app launches headlessly and exits cleanly
-- `tests/visual_tour.gd` captures all screenshots in `docs/images/` from the
-  real windowed game
+  x64 `.exe`; the exported macOS app launches headlessly with `--smoke`
 
 ## Limits and roadmap
 
-- The bundled adapter targets KiriKiri/KAG (a strict, documented subset) with
-  unencrypted XP3 archives; encrypted archives, other engines (System4, BGI,
-  NScripter, …) and proprietary image/audio formats need adapter-side extractors.
+- No bundled engine adapter: encrypted archives and proprietary
+  image/audio/script formats are the converter's responsibility per title.
+- The user must place the original game files in `original/`; the kit does not
+  download or include any original game data.
 - Horizontal text only; vertical writing and full kinsoku are future work.
 - Fonts are resolved from OS `SystemFont` chains (no font files bundled). Bundle
-  licensed fonts under `game/assets/fonts/` (or `demo/assets/fonts/`) for
+  licensed fonts under `game/assets/fonts/` and override the theme for
   pixel-identical typography.
+- Saves are instruction-index based; a released port must handle script edits
+  carefully.
 - macOS builds are ad-hoc signed by default; configure Developer ID +
   notarization in `export_presets.cfg` for distribution outside the repo.
 
 ## Credits & license
 
-MIT — see [LICENSE](LICENSE). Demo illustrations were generated for this
-repository with an AI image model; demo music, sound effect and voice line were
-synthesised by `tools/demo_art/gen_audio.py` (macOS `say` voice "Kyoko").
-Built with [Godot Engine](https://godotengine.org) 4.7.2.
+MIT — see [LICENSE](LICENSE). Built with
+[Godot Engine](https://godotengine.org) 4.7.2.

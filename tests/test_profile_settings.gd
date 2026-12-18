@@ -153,3 +153,14 @@ func test_storage_helpers() -> void:
 	assert_true(VNStorage.remove_file(path), "removing a missing file succeeds")
 	assert_true(VNStorage.write_text(env.user_dir.path_join("raw.txt"), "유니코드 텍스트 ✓"))
 	assert_eq(FileAccess.get_file_as_string(env.user_dir.path_join("raw.txt")), "유니코드 텍스트 ✓")
+
+
+func test_read_marks_are_batched_then_flushed() -> void:
+	var profile := env.ctx.profile
+	var path := env.user_dir.path_join("profile.json")
+	profile.mark_read("a")
+	profile.mark_read("b")
+	assert_true(profile.is_read("b"))
+	assert_false(FileAccess.file_exists(path))
+	profile.tick(2.1)
+	assert_eq(VNStorage.read_json(path)["read"], ["a", "b"])

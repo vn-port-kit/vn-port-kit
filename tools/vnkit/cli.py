@@ -1,42 +1,45 @@
-"""Command line interface for the `vnkit` adapter tooling.
+"""Command line interface for the vnkit contract tooling.
 
 Examples::
 
-    vnkit build-kirikiri tools/demo_source --out game/data --translations tools/demo_source/translations.csv
-    vnkit build-kirikiri --xp3 demo.xp3 --out game/data
-    vnkit pack-xp3 tools/demo_source demo.xp3
-    vnkit extract-xp3 demo.xp3 extracted/
-    vnkit text export-csv --data game/data --out translations.csv
-    vnkit text import-csv translations.csv --data game/data
+    vnkit audit --root . --config res://game/title.tres
     vnkit validate-ir game/data/scripts
+    vnkit text export-csv --data game/data --out translations.csv
+    vnkit pack-xp3 extracted/ game.xp3
+    vnkit extract-xp3 game.xp3 extracted/
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+from dataclasses import asdict
 import sys
 from pathlib import Path
 
-from . import __version__, ir
-from .adapters import kirikiri
+from . import __version__, audit, ir
 from .texttable import export_csv, import_csv
 from .xp3 import XP3Error, extract_xp3, pack_directory
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Creates the top-level argument parser with all subcommands."""
-    parser = argparse.ArgumentParser(prog="vnkit", description="Adapter tooling for VN Port Kit.")
+    """Creates the top-level parser and subcommands."""
+    parser = argparse.ArgumentParser(prog="vnkit", description="VN Port Kit contract tooling.")
     parser.add_argument("--version", action="version", version=f"vnkit {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    # build-kirikiri
-    p = sub.add_parser("build-kirikiri", help="Compile KiriKiri/KAG sources into IR, text tables and a manifest.")
-    p.add_argument("src", nargs="?", help="Source folder containing scenario/ and assets/.")
-    p.add_argument("--xp3", help="Read the source tree from an XP3 archive instead of a folder.")
-    p.add_argument("--out", required=True, help="Game data folder (receives scripts/, text/, manifest.json).")
-    p.add_argument("--translations", help="Translation CSV (id,ja,ko,en,...) merged into the text tables.")
-    p.add_argument("--res-prefix", default="res://game/assets", help="res:// prefix used for manifest asset paths.")
-    p.set_defaults(func=_cmd_build_kirikiri)
+    p = sub.add_parser("port", help="Inspect original input or run a reviewed converter and check the port.")
+    p.add_argument("--root", default=".")
+    p.add_argument("--converter", help="Explicit project-relative tools/build_<title>.py")
+    p.add_argument("--export", action="store_true", help="Export after all checks pass")
+    p.set_defaults(func=_cmd_port)
+
+    # audit
+    p = sub.add_parser("audit", help="Cross-check a ported title's config, IR, text, manifest and assets.")
+    p.add_argument("--root", default=".", help="Project root (contains addons/ and game/). Default: current directory.")
+    p.add_argument("--config", default=audit.DEFAULT_CONFIG, help="VNConfig resource path (res://... or file path).")
+    p.add_argument("--json", action="store_true", help="Emit structured diagnostics for agents.")
+    p.set_defaults(func=_cmd_audit)
 
     # pack-xp3
     p = sub.add_parser("pack-xp3", help="Pack a directory into a standard XP3 archive.")
@@ -65,26 +68,41 @@ def build_parser() -> argparse.ArgumentParser:
     pi.set_defaults(func=_cmd_text_import)
 
     # validate-ir
-    p = sub.add_parser("validate-ir", help="Validate .vns script files.")
-    p.add_argument("path", help="A .vns file or a folder containing .vns files.")
+    p = sub.add_parser("validate-ir", help="Validate .vns script files in isolation.")
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument("--config", help="Resolve script location and mode from the title resource")
+    source.add_argument("path", nargs="?", help="A .vns file or a folder containing .vns files.")
     p.set_defaults(func=_cmd_validate_ir)
     return parser
 
 
-def _cmd_build_kirikiri(args: argparse.Namespace) -> int:
-    if not args.src and not args.xp3:
-        print("error: provide a source folder or --xp3", file=sys.stderr)
-        return 2
-    report = kirikiri.build(
-        args.src, args.out, translations=args.translations, res_prefix=args.res_prefix, xp3=args.xp3,
-    )
-    print(f"scripts: {', '.join(report.scripts)}")
-    print(f"text ids: {report.text_count}")
-    print("assets: " + ", ".join(f"{k}={v}" for k, v in report.assets.items()))
-    if report.translations:
-        print("translations: " + ", ".join(f"{k}={v}" for k, v in report.translations.items()))
+def _cmd_port(args: argparse.Namespace) -> int:
+    from .port import workflow
+
+    result = workflow(Path(args.root), args.converter, args.export)
+    print(json.dumps(result, ensure_ascii=False))
+    return int(not result["ok"])
+
+
+def _cmd_audit(args: argparse.Namespace) -> int:
+    report = audit.audit_project(Path(args.root), args.config)
+    if args.json:
+        print(json.dumps({"ok": report.ok, **asdict(report)}, ensure_ascii=False))
+        return int(not report.ok)
     for warning in report.warnings:
         print(f"warning: {warning}", file=sys.stderr)
+    for error in report.errors:
+        print(f"error: {error}", file=sys.stderr)
+    stats = report.stats
+    summary = (
+        f"{stats.get('scripts', 0)} scripts, {stats.get('instructions', 0)} instructions, "
+        f"{stats.get('locales', 0)} locales, {stats.get('text_ids', 0)} referenced text ids, "
+        f"{stats.get('images', 0)} images / {stats.get('audio', 0)} audio / {stats.get('movies', 0)} movies"
+    )
+    if report.errors:
+        print(f"audit failed: {len(report.errors)} error(s), {len(report.warnings)} warning(s) ({summary})")
+        return 1
+    print(f"audit ok: {len(report.warnings)} warning(s) ({summary})")
     return 0
 
 
@@ -114,7 +132,20 @@ def _cmd_text_import(args: argparse.Namespace) -> int:
 
 
 def _cmd_validate_ir(args: argparse.Namespace) -> int:
-    path = Path(args.path)
+    if args.config:
+        config = audit.parse_tres_resource(Path(args.config))
+        mode = config.get("port_mode", "A")
+        if mode in ("C", "D"):
+            print(f"Mode {mode} uses scene checks instead of IR.")
+            return 0
+        if mode not in ("A", "B"):
+            raise ValueError(f"unknown port_mode: {mode}")
+        data = audit._resource(Path.cwd(), config.get("data_root", "res://game/data"))
+        if data is None:
+            raise ValueError("invalid data_root")
+        path = data / "scripts"
+    else:
+        path = Path(args.path)
     files = sorted(path.glob("*.vns")) if path.is_dir() else [path]
     if not files:
         print(f"error: no .vns files found at {path}", file=sys.stderr)
@@ -142,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
-    except (kirikiri.KAGCompileError, XP3Error, FileNotFoundError, ValueError) as exc:
+    except (XP3Error, FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 

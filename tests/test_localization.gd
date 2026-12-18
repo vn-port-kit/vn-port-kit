@@ -124,3 +124,10 @@ func test_settings_locale_switch_updates_locale() -> void:
 	loc.setup(_env.config, _env.data_root)
 	_env.ctx.settings.set_value("locale", "fr")
 	assert_eq(loc.get_locale(), "ja")
+
+
+func test_reload_refreshes_cached_variables() -> void:
+	_env.write_text("ja", {"__var.name": "New"})
+	var copy := _env.ctx.loc.var_defaults()
+	copy.name = "edited"
+	assert_eq(_env.ctx.loc.var_defaults().name, "New")

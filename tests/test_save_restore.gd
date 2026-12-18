@@ -319,3 +319,13 @@ func test_restore_rejects_unknown_script_and_bad_state() -> void:
 	assert_eq(rt.state_id, VNRuntime.State.WAIT_INPUT)
 	assert_eq(rt.waiting_instruction().get("text", ""), "t_hello")
 	assert_true(events.is_empty())
+
+
+func test_incompatible_save_is_excluded_from_continue() -> void:
+	_make()
+	assert_true(env.ctx.save.save_slot(1, {"coins": 4}))
+	env.config.version = "2.0.0"
+	env.build_context()
+	assert_eq(env.ctx.save.latest_slot(), -1)
+	assert_true(env.ctx.save.load_slot(1).is_empty())
+	assert_true(FileAccess.file_exists(env.ctx.save.save_path(1)))

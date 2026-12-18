@@ -26,6 +26,7 @@ var thumbnail_provider: Callable = Callable()
 
 func _init(p_ctx: VNContext) -> void:
 	ctx = p_ctx
+	ctx.bus.script_failed.connect(_on_script_failed)
 	ctx.bus.script_finished.connect(_on_script_finished)
 	ctx.bus.chapter_changed.connect(_on_chapter_changed)
 	ctx.bus.choices_requested.connect(_on_choices_requested)
@@ -89,6 +90,7 @@ func load_slot(slot: int) -> bool:
 func save_slot(slot: int, thumbnail: Image = null) -> bool:
 	if not ctx.runtime.is_active():
 		return false
+	ctx.profile.flush_reads()
 	var image: Image = thumbnail if thumbnail != null else capture_thumbnail()
 	var ok: bool = ctx.save.save_slot(slot, ctx.runtime.snapshot(), build_meta(), image)
 	if ok:
@@ -178,3 +180,10 @@ func _on_chapter_changed(_text_id: String, _title: String) -> void:
 func _on_choices_requested(_prompt: String, _items: Array) -> void:
 	if autosave_enabled:
 		auto_save()
+
+
+func _on_script_failed(message: String) -> void:
+	if ctx.audio != null:
+		ctx.audio.stop_all()
+	_set_screen(SCREEN_TITLE)
+	ctx.bus.notify.emit(message)

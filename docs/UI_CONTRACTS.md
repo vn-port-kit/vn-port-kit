@@ -1,5 +1,10 @@
 # UI Contracts, Skinning & Replacing Screens
 
+A/B use the screen registry. Pause, confirmation and slot overlays may extend
+Control directly when they implement the methods and signals below. C/D
+instantiate the independent world via `port_setup` before entering the tree.
+See [Agent workflow](AGENT_WORKFLOW.md) for the C/D scene and smoke contract.
+
 The core never references a concrete UI scene. Presentation talks to the core
 only through:
 
@@ -33,10 +38,10 @@ default screen assemblies.
 `VNConfig.ui_overrides`:
 
 ```gdscript
-# demo/title.tres (excerpt)
+# game/title.tres (excerpt)
 ui_overrides = {
-    "screen:title": "res://demo/ui/title_screen.tscn",
-    "component:textbox": "res://demo/ui/textbox_view.tscn",
+    "screen:title": "res://game/ui/title_screen.tscn",
+    "component:textbox": "res://game/ui/textbox_view.tscn",
 }
 ```
 
@@ -50,7 +55,7 @@ ui_overrides = {
 ## 2. Screens
 
 `VNAppRoot` (`addons/vnkit/ui_default/app_root.gd`, attached to
-`demo/main.tscn`; your port's `game/main.tscn`) swaps the active base screen
+`game/main.tscn`) swaps the active base screen
 whenever `VNFlow.screen` changes
 (`bus.screen_changed`). Screens are full-rect `Control`s.
 
@@ -88,7 +93,7 @@ It also implements: auto mode (`A`), skip mode (`S`, hold `Ctrl`), read-only
 skipping, quick bar, pause menu (`Esc` / right click), backlog (`PageUp` / wheel
 up), overlay stack, chapter title card, toasts and save thumbnail capture.
 Components use z-indexes up to 30 and overlays 50–60; keep custom plugin
-overlays above them (the demo plugin uses `z_index = 100`).
+overlays above them (for example `z_index = 100`).
 
 ### `VNGalleryScreen` (contract for `screen:gallery`)
 
@@ -123,9 +128,8 @@ Subscribes to `bg_changed`, `char_shown`, `char_hidden`, `chars_hidden_all`,
   consumed the press (completes the line, including click-waits); once the line
   is complete it returns `false` so the screen sends the `advance` intent.
 - Style hooks for subclasses: `_create_panel_style() -> StyleBox` and
-  `_create_nameplate_style(accent: Color) -> StyleBox`. The demo's
-  `demo/ui/textbox_view.gd` (copied to `game/ui/` by `scripts/new_title.sh`)
-  overrides only these hooks plus the indicator glyph.
+  `_create_nameplate_style(accent: Color) -> StyleBox`. A title override under
+  `game/ui/` can subclass `VNTextboxView` and override only these hooks.
 
 ### `VNTextLabel` and ruby
 
@@ -169,7 +173,8 @@ English fallback when missing).
 
 The default UI looks up these keys through `VNUiText.text(ctx, key, fallback)`;
 missing keys fall back to English, so a title can adopt the UI incrementally.
-The demo ships translations for ja/ko/en.
+Add the translations to every locale table in `game/data/text/`; `vnkit audit`
+reports missing `__ui.*` keys as warnings.
 
 `auto`, `auto_delay`, `autosave`, `back`, `backlog`, `backlog_empty`,
 `bgm_volume`, `cancel`, `close`, `confirm_quit`, `confirm_title`, `continue`,
@@ -179,7 +184,7 @@ The demo ships translations for ja/ko/en.
 `resume`, `return_to_title`, `save`, `save_load_hint_load`,
 `save_load_hint_save`, `saved`, `se_volume`, `settings`, `skip`, `skip_unread`,
 `slot_n`, `stop`, `stop_voice_on_advance`, `text_speed`, `title`,
-`voice_volume`, `yes` (+ demo-only `tagline`).
+`voice_volume`, `yes`.
 
 ## 5. Theme and fonts
 
@@ -193,14 +198,15 @@ night-sky palette and **locale-aware `SystemFont` chains**:
 
 `VNAppRoot` rebuilds and reassigns the theme when the locale changes, so every
 default screen follows the new language's typography. To ship custom fonts,
-place licensed font files under `game/assets/fonts/` (or `demo/assets/fonts/`
-for the demo) and override the theme on
+place licensed font files under `game/assets/fonts/` and override the theme on
 your custom screens (or replace `VNTheme.build`).
 
 ## 6. Mode B plugin UI
 
 `VNAppRoot` sets `ctx.ui_host = self`. Plugin handlers can add any `Control`
-under it; the demo's `star_brew_ui.gd` is an example (full-rect, `z_index = 100`,
-localised from text ids passed in `plugin.args`). While the runtime is in
-`WAIT_PLUGIN`, the default ADV screen ignores its own input so the plugin UI
-owns the screen until it calls `ctx.runtime.complete_plugin(result)`.
+under it (full-rect, `z_index >= 100`, localised from text ids passed in
+`plugin.args`). While the runtime is in `WAIT_PLUGIN`, the default ADV screen
+ignores its own input so the plugin UI owns the screen until it calls
+`ctx.runtime.complete_plugin(result)`. Restoring a save that is waiting on a
+plugin re-invokes the handler with the same `args`; plugin state is not saved
+automatically.

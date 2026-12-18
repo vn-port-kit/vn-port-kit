@@ -1,7 +1,7 @@
 [project]
 name = "vnkit"
-version = "0.1.0"
-description = "Adapter tooling for VN Port Kit: XP3 archives, KAG compiler, text table tools."
+version = "0.2.0"
+description = "Contract tooling for VN Port Kit: audit, IR validation, text tables, XP3 archives."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []

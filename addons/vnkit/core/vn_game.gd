@@ -3,11 +3,13 @@ extends Node
 ##
 ## The addon never hardcodes a title. `project.godot` points the autoload at a
 ## [VNConfig] through the `vnkit/config_path` project setting (default
-## `res://game/title.tres`; the bundled demo points it at
-## `res://demo/title.tres`). Unit tests bypass this node and build their own
+## `res://game/title.tres`). Unit tests bypass this node and build their own
 ## [VNContext] instances with [method VNContext.create].
 
-## Active context, or `null` when boot failed.
+## Only this directory may be used for title-owned persistent data.
+var user_dir: String = "user://"
+var smoke: bool = false
+## Active context. Mode D deliberately has none.
 var ctx: VNContext = null
 ## Loaded title configuration.
 var config: VNConfig = null
@@ -17,7 +19,19 @@ var booted: bool = false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	boot()
+	smoke = "--smoke" in OS.get_cmdline_user_args()
+	if smoke:
+		user_dir = "user://_vnkit_smoke/%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+		VNStorage.ensure_dir(user_dir)
+		# A broken scene, script error or hung coroutine must not leave CI waiting.
+		get_tree().create_timer(180.0, true, false, true).timeout.connect(_timeout)
+	if not boot() and smoke:
+		get_tree().quit(1)
+
+
+func _timeout() -> void:
+	printerr("VNKit smoke test: FAILED (timeout)")
+	get_tree().quit(1)
 
 
 ## Loads the title configuration and builds the context. Safe to call again.
@@ -35,9 +49,14 @@ func boot() -> bool:
 	if config == null:
 		VNLog.error("VN: %s is not a VNConfig resource" % config_path)
 		return false
-	ctx = VNContext.create(config, {"user_dir": "user://", "audio_parent": self})
-	_register_plugins()
-	ctx.bus.quit_requested.connect(_on_quit_requested)
+	if config.port_mode not in ["A", "B", "C", "D"]:
+		VNLog.error("Unknown port mode: " + config.port_mode)
+		return false
+	if config.port_mode != "D":
+		ctx = VNContext.create(config, {"user_dir": user_dir, "audio_parent": self, "strict_checks": smoke})
+		if config.uses_ir():
+			_register_plugins()
+		ctx.bus.quit_requested.connect(_on_quit_requested)
 	booted = true
 	return true
 
@@ -58,13 +77,17 @@ func _register_plugins() -> void:
 
 func _process(delta: float) -> void:
 	if ctx != null:
-		ctx.runtime.tick(delta)
+		ctx.profile.tick(delta)
+		if ctx.runtime != null:
+			ctx.runtime.tick(delta)
 
 
 func _exit_tree() -> void:
 	if ctx != null:
 		ctx.dispose()
 		ctx = null
+	if smoke and user_dir.begins_with("user://_vnkit_smoke/"):
+		VNStorage.remove_dir(user_dir)
 
 
 func _on_quit_requested() -> void:

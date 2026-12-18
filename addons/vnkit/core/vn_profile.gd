@@ -3,10 +3,10 @@ extends RefCounted
 ## Persistent player profile: settings, read-text database and gallery unlocks.
 ##
 ## Stored separately from save slots in `<user_dir>/profile.json` so starting a new
-## game never wipes collected CGs, music or skip-read history. Every mutation is
-## written through immediately (the file is tiny).
+## game never wipes collected CGs, music or skip-read history. Read marks are batched.
+## Settings, gallery changes, slot saves and shutdown flush them immediately.
 
-## Emitted after the profile was modified and persisted.
+## Emitted after the in-memory profile changes.
 signal changed
 
 ## Player settings.
@@ -22,6 +22,8 @@ var _path: String = ""
 var _user_dir: String = "user://"
 var _config: VNConfig = null
 var _loaded: bool = false
+var _pending_reads: bool = false
+var _age: float = 0.0
 
 
 ## Loads the profile from [param user_dir], creating defaults when none exists.
@@ -46,7 +48,7 @@ func mark_read(text_id: String) -> bool:
 	if text_id == "" or read_ids.has(text_id):
 		return false
 	read_ids[text_id] = true
-	save()
+	_pending_reads = true
 	changed.emit()
 	return true
 
@@ -110,12 +112,29 @@ func save() -> bool:
 		"cgs": _keys_sorted(unlocked_cgs),
 		"bgm": _keys_sorted(unlocked_bgm),
 	}
-	return VNStorage.write_json(_path, data, true)
+	var ok := VNStorage.write_json(_path, data, true)
+	if ok:
+		_pending_reads = false
+	_age = 0.0
+	return ok
+
+
+func tick(delta: float) -> void:
+	if _pending_reads:
+		_age += delta
+		if _age >= 2.0:
+			save()
+
+
+func flush_reads() -> void:
+	if _pending_reads:
+		save()
 
 
 ## Breaks the profile <-> settings signal cycle so both can be freed. Called by
 ## [method VNContext.dispose].
 func dispose() -> void:
+	flush_reads()
 	if settings != null and settings.changed.is_connected(_on_setting_changed):
 		settings.changed.disconnect(_on_setting_changed)
 

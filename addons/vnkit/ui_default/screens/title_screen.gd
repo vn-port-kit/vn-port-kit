@@ -64,7 +64,7 @@ func _on_settings() -> void:
 
 func _request_quit() -> void:
 	# Confirm before quitting from the title screen.
-	var dialog: VNConfirmDialog = make_component(VNUiIds.COMP_CONFIRM) as VNConfirmDialog
+	var dialog := make_component(VNUiIds.COMP_CONFIRM) as Control
 	if dialog == null:
 		do_quit()
 		return

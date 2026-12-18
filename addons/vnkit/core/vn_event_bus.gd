@@ -8,6 +8,7 @@ extends RefCounted
 
 # --- Script flow -----------------------------------------------------------
 signal script_started(script_id: StringName, label: StringName)
+signal script_failed(message: String)
 signal script_finished(script_id: StringName)
 signal script_switched(script_id: StringName)
 signal label_reached(label: StringName)

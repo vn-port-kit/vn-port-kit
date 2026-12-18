@@ -187,32 +187,16 @@ func cleanup() -> void:
 	VNStorage.remove_dir(root)
 
 
-# --- Demo title helpers ---------------------------------------------------------
+# --- Generic playthrough helper -------------------------------------------------
 
-## Creates a context for the bundled demo title (`res://demo/title.tres`) with an
-## isolated user directory and the real plugin registry. When [param plugin_score]
-## is >= 0 the `star_brew` plugin is overridden to always return that score (used
-## to exercise the good / normal branches deterministically).
-static func make_demo_context(user_dir: String, plugin_score: int = -1) -> VNContext:
-	var cfg: VNConfig = load("res://demo/title.tres") as VNConfig
-	var ctx: VNContext = VNContext.create(cfg, {"user_dir": user_dir, "rng_seed": 4242})
-	if plugin_score >= 0:
-		ctx.register_plugin("star_brew", func(_args: Dictionary): ctx.runtime.complete_plugin(plugin_score))
-	else:
-		var helper: Object = (load(cfg.plugins_script) as Script).new()
-		helper.call("register", ctx)
-	return ctx
-
-
-## Drives a headless playthrough of the demo. Returns
-## `{lines, trace, finished, steps}` where `lines` are the text ids shown in order
-## and `trace` is the recorded event array.
-static func play_demo(ctx: VNContext, choice_index: int = 0, max_steps: int = 400) -> Dictionary:
-	var recorder := VNTraceRecorder.new()
-	recorder.attach(ctx)
+## Drives a headless playthrough of the configured title from `start_label`.
+##
+## Advances dialogue, picks [param choice_index] at choices, completes timers and
+## lets plugins resolve with `null` (or the handler's own fallback). Returns
+## `{lines, finished, steps}` where `lines` are the text ids shown in order.
+static func play_through(ctx: VNContext, choice_index: int = 0, max_steps: int = 400) -> Dictionary:
 	var lines: Array[String] = []
 	ctx.flow.start()
-	recorder.start()
 	ctx.flow.new_game()
 	var steps: int = 0
 	while steps < max_steps and ctx.runtime.state_id != VNRuntime.State.FINISHED:
@@ -226,14 +210,11 @@ static func play_demo(ctx: VNContext, choice_index: int = 0, max_steps: int = 40
 			VNRuntime.State.WAIT_TIMER:
 				ctx.runtime.tick(10.0)
 			VNRuntime.State.WAIT_PLUGIN:
-				# Interactive plugins wait for UI input; complete them with the fallback.
 				ctx.runtime.complete_plugin(null)
 			_:
 				break
-	recorder.stop()
 	return {
 		"lines": lines,
-		"trace": recorder.to_array(),
 		"finished": ctx.runtime.state_id == VNRuntime.State.FINISHED,
 		"steps": steps,
 	}

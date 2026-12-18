@@ -10,6 +10,7 @@ extends RefCounted
 signal locale_changed(locale: String)
 
 var _tables: Dictionary = {}          # locale -> Dictionary[String, String]
+var _variables: Dictionary = {}       # only __var.* keys, indexed once per reload
 var _characters: Dictionary = {}      # character id -> {locale: name, color: "#hex"}
 var _locales: PackedStringArray = PackedStringArray()
 var _default_locale: String = "ja"
@@ -35,6 +36,7 @@ func setup(config: VNConfig, data_root: String) -> void:
 ## (Re)loads all locale tables from disk, keeping the active locale when possible.
 func reload() -> void:
 	_tables.clear()
+	_variables.clear()
 	_missing.clear()
 	for loc in _locales:
 		var path: String = _text_dir.path_join(loc + ".json")
@@ -46,6 +48,11 @@ func reload() -> void:
 			VNLog.error("VNLocalization: cannot parse %s: %s" % [path, json.get_error_message()])
 			continue
 		_tables[loc] = json.data
+		var defaults: Dictionary = {}
+		for key in json.data:
+			if str(key).begins_with("__var."):
+				defaults[str(key).substr(6)] = json.data[key]
+		_variables[loc] = defaults
 	if not _locale in _locales:
 		_locale = _default_locale
 
@@ -133,13 +140,8 @@ func default_var(var_name: String, fallback: Variant = "") -> Variant:
 func var_defaults() -> Dictionary:
 	var out: Dictionary = {}
 	for candidate in ["ja", _default_locale, _locale]:
-		if not _tables.has(candidate):
-			continue
-		var table: Dictionary = _tables[candidate]
-		for key in table:
-			var name: String = str(key)
-			if name.begins_with("__var."):
-				out[name.substr(6)] = table[key]
+		if _variables.has(candidate):
+			out.merge(_variables[candidate], true)
 	return out
 
 

@@ -42,26 +42,16 @@ static func write_text(path: String, text: String) -> bool:
 		VNLog.error("VNStorage: cannot open %s for writing (error %d)" % [tmp_path, FileAccess.get_open_error()])
 		return false
 	file.store_string(text)
+	file.flush()
+	var written := file.get_error() == OK
 	file.close()
-
-	# Rename the temp file over the destination; on Windows an existing destination
-	# may block the rename, so remove it and retry once before falling back.
-	var abs_tmp: String = ProjectSettings.globalize_path(tmp_path)
-	var abs_dst: String = ProjectSettings.globalize_path(path)
-	var err: int = DirAccess.rename_absolute(abs_tmp, abs_dst)
-	if err != OK:
-		if FileAccess.file_exists(path):
-			DirAccess.remove_absolute(abs_dst)
-		err = DirAccess.rename_absolute(abs_tmp, abs_dst)
-	if err != OK:
-		var direct := FileAccess.open(path, FileAccess.WRITE)
-		if direct == null:
-			VNLog.error("VNStorage: cannot write %s (error %d)" % [path, FileAccess.get_open_error()])
-			DirAccess.remove_absolute(abs_tmp)
-			return false
-		direct.store_string(text)
-		direct.close()
+	# Never delete or truncate the last good file to recover from a failed rename.
+	var abs_tmp := ProjectSettings.globalize_path(tmp_path)
+	var abs_dst := ProjectSettings.globalize_path(path)
+	if not written or DirAccess.rename_absolute(abs_tmp, abs_dst) != OK:
+		VNLog.error("VNStorage: cannot replace %s" % path)
 		DirAccess.remove_absolute(abs_tmp)
+		return false
 	return true
 
 

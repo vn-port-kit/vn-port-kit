@@ -2,8 +2,7 @@ class_name VNAppRoot
 extends Control
 ## Root scene controller of a VN Port Kit project.
 ##
-## The main scene (`res://demo/main.tscn` in this repo; `res://game/main.tscn`
-## in a scaffolded port) uses this script. On `_ready()` it takes
+## The main scene (`res://game/main.tscn`) uses this script. On `_ready()` it takes
 ## the context booted by the `VN` autoload, builds the [VNRegistry], listens for
 ## [member VNFlow.screen] changes and swaps the active base screen. It also acts
 ## as the UI host for Mode B plugin overlays and installs the F1 debug overlay in
@@ -24,16 +23,47 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var vn: Node = get_node_or_null("/root/VN")
-	if vn == null or not bool(vn.get("booted")) or vn.get("ctx") == null:
-		_show_boot_error("VN autoload failed to boot.\nCheck the vnkit/config_path project setting and the VNConfig resource (game/title.tres or demo/title.tres).")
+	if vn == null or not bool(vn.get("booted")):
+		_show_boot_error("VN autoload failed to boot.\nCheck the vnkit/config_path project setting and the VNConfig resource (game/title.tres).")
 		return
 	ctx = vn.get("ctx") as VNContext
-	_boot()
+	var config: VNConfig = vn.get("config")
+	var world: Node = null
+	if config.uses_ir():
+		_boot()
+	else:
+		world = _start_world(config, vn.get("user_dir"))
+		if world == null:
+			_show_boot_error("Invalid entry_scene or missing port_setup(ctx, user_dir)")
+			return
+	if vn.get("smoke"):
+		var checks := preload("res://addons/vnkit/devtools/port_smoke.gd").new()
+		add_child(checks)
+		checks.run.call_deferred(config, ctx, world)
+
+
+func _start_world(config: VNConfig, user_dir: String) -> Node:
+	if not ResourceLoader.exists(config.entry_scene, "PackedScene"):
+		return null
+	var scene := load(config.entry_scene) as PackedScene
+	if scene == null or not scene.can_instantiate():
+		return null
+	var world := scene.instantiate()
+	if not world.has_method("port_setup"):
+		world.free()
+		return null
+	if ctx != null:
+		ctx.ui_host = self
+	world.call("port_setup", ctx, user_dir)
+	add_child(world)
+	return world
 
 
 func _boot() -> void:
 	registry = VNRegistry.new()
 	registry.setup(ctx.config, VNUiIds.default_scenes())
+	if ctx.strict_checks and not registry.missing_overrides().is_empty():
+		VNLog.error("Missing overrides: " + str(registry.missing_overrides()))
 	theme = VNTheme.build(ctx.loc.get_locale())
 	ctx.ui_host = self
 	ctx.bus.screen_changed.connect(_on_screen_changed)
@@ -54,43 +84,6 @@ func _boot() -> void:
 		ctx.flow.start()
 	else:
 		_show_screen(ctx.flow.screen)
-
-	# `--smoke` plays the title headlessly and exits with a pass/fail status. Used
-	# to verify exported builds (scripts, text tables, assets, plugins, overrides).
-	if "--smoke" in OS.get_cmdline_user_args():
-		_run_smoke_test.call_deferred()
-
-
-## Drives a quick automated playthrough: advances dialogue, picks the first option
-## and lets timers/plugins resolve. Prints `VNKit smoke test: OK|FAILED` and quits.
-func _run_smoke_test() -> void:
-	await get_tree().process_frame
-	if not ctx.flow.new_game():
-		print("VNKit smoke test: FAILED (could not start the default script)")
-		get_tree().quit(1)
-		return
-	var frames: int = 0
-	var advances: int = 0
-	while ctx.runtime.is_active() and frames < 7200:
-		frames += 1
-		match ctx.runtime.state_id:
-			VNRuntime.State.WAIT_INPUT:
-				advances += 1
-				ctx.runtime.send_intent(&"advance")
-			VNRuntime.State.WAIT_CHOICE:
-				ctx.runtime.send_intent(&"choice_selected", {"index": 0})
-			VNRuntime.State.WAIT_PLUGIN:
-				# A plugin UI that never completes would hang the smoke test.
-				if frames % 60 == 0:
-					ctx.runtime.complete_plugin(null)
-		await get_tree().process_frame
-	var ok: bool = ctx.runtime.state_id == VNRuntime.State.FINISHED and ctx.flow.screen == VNFlow.SCREEN_TITLE
-	print("VNKit smoke test: %s (frames=%d, lines=%d)" % ["OK" if ok else "FAILED", frames, advances])
-	# Stop audio and give the audio server a moment to release playbacks before exit.
-	if ctx.audio != null:
-		ctx.audio.stop_all()
-	await get_tree().create_timer(0.15).timeout
-	get_tree().quit(0 if ok else 1)
 
 
 func _on_screen_changed(screen: StringName) -> void:
@@ -130,6 +123,8 @@ func _show_screen(screen: StringName) -> void:
 
 
 func _show_boot_error(message: String) -> void:
+	if "--smoke" in OS.get_cmdline_user_args():
+		get_tree().quit(1)
 	VNLog.error("VNAppRoot: " + message.replace("\n", " "))
 	if _boot_error != null:
 		_boot_error.queue_free()

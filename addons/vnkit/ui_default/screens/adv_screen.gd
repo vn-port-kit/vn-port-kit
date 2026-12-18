@@ -24,8 +24,8 @@ var _toast_timer: float = 0.0
 
 var _overlays: Array[Control] = []        # stack of overlay components
 var _overlay_kinds: Array[String] = []    # logical id per overlay (for reuse)
-var _pause_menu: VNPauseMenu = null
-var _confirm: VNConfirmDialog = null
+var _pause_menu: Control = null
+var _confirm: Control = null
 
 var _auto_enabled: bool = false
 var _skip_enabled: bool = false
@@ -256,8 +256,8 @@ func _clear_overlays() -> void:
 
 
 func _open_pause() -> void:
-	if _pause_menu == null:
-		_pause_menu = make_component(VNUiIds.COMP_PAUSE_MENU) as VNPauseMenu
+	if not is_instance_valid(_pause_menu):
+		_pause_menu = make_component(VNUiIds.COMP_PAUSE_MENU) as Control
 		if _pause_menu == null:
 			return
 		add_child(_pause_menu)
@@ -276,7 +276,7 @@ func _open_pause() -> void:
 
 
 func _open_save_load(mode: String) -> void:
-	var view: VNSaveLoadView = make_component(VNUiIds.COMP_SAVE_LOAD) as VNSaveLoadView
+	var view := make_component(VNUiIds.COMP_SAVE_LOAD) as Control
 	if view == null:
 		return
 	add_child(view)
@@ -333,7 +333,7 @@ func _confirm_quit() -> void:
 func _ensure_confirm() -> void:
 	if _confirm != null:
 		return
-	_confirm = make_component(VNUiIds.COMP_CONFIRM) as VNConfirmDialog
+	_confirm = make_component(VNUiIds.COMP_CONFIRM) as Control
 	if _confirm == null:
 		_confirm = VNConfirmDialog.new()
 	add_child(_confirm)

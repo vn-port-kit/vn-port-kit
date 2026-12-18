@@ -74,9 +74,14 @@ static func validate_instruction(ins: Variant, index: int) -> String:
 	for field in REQUIRED_FIELDS[op]:
 		if not ins.has(field):
 			return "instruction %d (%s): missing required field '%s'" % [index, op, field]
+	if op in ["jump", "call", "if"]:
+		if not (ins.target is String) or ins.target.strip_edges() == "":
+			return "instruction %d (%s): target must be a non-empty string" % [index, op]
+		if op == "jump" and ins.has("script") and (not (ins.script is String) or ins.script.strip_edges() == ""):
+			return "instruction %d (jump): script must be a non-empty string" % index
 	match op:
 		"label":
-			if str(ins.get("name", "")) == "":
+			if not (ins.name is String) or ins.name.strip_edges() == "":
 				return "instruction %d: label name must not be empty" % index
 		"if":
 			var err: String = VNCondition.validate(str(ins["cond"]))
@@ -95,6 +100,8 @@ static func validate_instruction(ins: Variant, index: int) -> String:
 					return "instruction %d (choice): option %d must be an object" % [index, oi]
 				if not opt.has("text") or not opt.has("target"):
 					return "instruction %d (choice): option %d needs 'text' and 'target'" % [index, oi]
+				if not (opt.target is String) or opt.target.strip_edges() == "":
+					return "instruction %d (choice): option %d needs a non-empty target" % [index, oi]
 				if opt.has("cond") and str(opt["cond"]) != "":
 					var cerr: String = VNCondition.validate(str(opt["cond"]))
 					if cerr != "":

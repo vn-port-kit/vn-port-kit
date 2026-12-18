@@ -1,0 +1,15 @@
+# Port Notes
+
+Fill this file in for every port (see `AGENTS.md`).
+
+- **Original title / revision**:
+- **Source files used** (under `original/`):
+- **Mode and rationale** (A/B/C/D, services and scene owner)
+- **Evidence** (inventory units, original observations, named cases and limitations)
+- **Last check and next investigation**
+- **Converter command** (reads `original/`, reproduces `game/data/` and `game/assets/`):
+- **Target locales**:
+- **Implemented**: (IR coverage, UI overrides, plugins)
+- **Known deviations / dropped effects / approximations**:
+- **Unresolved fidelity gaps / risks**:
+- **Save/version caveats** (script edits after release):

@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added — Agent workflow and independent scenes
+
+- Source fingerprinting, converter coverage, JSON diagnostics and local phase history.
+- Independent Godot scenes with shared services (C) or title-owned runtime (D).
+- Isolated named smoke cases for all modes and synthetic multi-route integration tests.
+- Runtime failure state, stricter validation, version-aware save loading, indexed
+  locale variables and batched read marks.
+
+### Changed — AI-first restructure
+
+- Removed the bundled demo title, KiriKiri/KAG adapter, demo build/art tooling,
+  `scripts/new_title.sh`, golden trace and visual tour. The kit now ships a
+  minimal `game/` skeleton (one starter line, no assets) instead.
+- Added `AGENTS.md`: entry contract for AI agents (rules, porting workflow,
+  data contract, decision rules, definition of done, reporting format).
+- Added `vnkit audit`: cross-checks `VNConfig`, IR scripts (including
+  cross-script jumps), text ids per locale, manifest entries and files on disk,
+  asset references, speaker ids, UI override ids/files and plugin registration.
+- `vnkit` CLI: replaced `build-kirikiri` with `audit`; kept `validate-ir`,
+  text CSV workbench and XP3 pack/extract helpers.
+- `scripts/verify.sh` now runs Godot import, headless `--smoke` playthrough,
+  GDScript tests, Python tests, IR validation and project audit.
+- Tests no longer reference a demo: GDScript tests use self-contained synthetic
+  fixtures; Python tests cover the audit and CLI without a bundled adapter.
+- Project defaults now target `res://game/...` with generic project/user-dir/
+  export names. Docs rewritten around `AGENTS.md` and the data contract.
+- Added `original/` as the user-provided input folder for original game files
+  (git-ignored, Godot-ignored via `.gdignore`, excluded from exports). Agents
+  read from it and ask the user to populate it when empty.
+
 ### Added
 
 - **VN Core (`addons/vnkit/core/`)**

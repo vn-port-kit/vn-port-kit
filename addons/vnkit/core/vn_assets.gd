@@ -16,7 +16,6 @@ var manifest: Dictionary = {"version": 1, "images": {}, "audio": {}, "movies": {
 ## Logical keys that failed to resolve.
 var missing_keys: Dictionary = {}
 
-var _cache: Dictionary = {}
 
 
 ## Loads `<data_root>/manifest.json`. Returns `false` when it is missing or invalid.
@@ -79,9 +78,8 @@ func keys(section: String, prefix: String = "") -> PackedStringArray:
 	return out
 
 
-## Drops cached resources (useful after re-importing assets in dev tools).
+## ResourceLoader reuses live resources. Keep no strong references to old voices or scenes.
 func clear_cache() -> void:
-	_cache.clear()
 	missing_keys.clear()
 
 
@@ -90,14 +88,11 @@ func _load(section: String, key: String) -> Resource:
 	if path == "":
 		missing_keys[key] = true
 		return null
-	if _cache.has(path):
-		return _cache[path]
 	if not ResourceLoader.exists(path):
 		missing_keys[key] = true
 		return null
 	var res: Resource = ResourceLoader.load(path)
-	if res == null:
+	if res == null or (section == "images" and not res is Texture2D) or (section == "audio" and not res is AudioStream) or (section == "movies" and not res is VideoStream):
 		missing_keys[key] = true
 		return null
-	_cache[path] = res
 	return res

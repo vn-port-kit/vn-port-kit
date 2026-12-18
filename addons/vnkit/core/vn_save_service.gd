@@ -14,10 +14,12 @@ var user_dir: String = "user://"
 var max_slots: int = 12
 
 var _save_dir: String = ""
+var _version: String = ""
 
 
 ## Configures storage location and slot count.
-func setup(p_user_dir: String, p_max_slots: int) -> void:
+func setup(p_user_dir: String, p_max_slots: int, version: String = "") -> void:
+	_version = version
 	user_dir = p_user_dir
 	max_slots = maxi(1, p_max_slots)
 	_save_dir = user_dir.path_join("saves")
@@ -62,6 +64,8 @@ func save_slot(slot: int, state_dict: Dictionary, meta: Dictionary = {}, thumbna
 		return false
 	VNStorage.ensure_dir(_save_dir)
 	var clean_meta: Dictionary = meta.duplicate(true)
+	if _version != "":
+		clean_meta["version"] = _version
 	clean_meta["has_thumbnail"] = thumbnail != null
 	if thumbnail != null:
 		var err: int = thumbnail.save_png(thumb_path(slot))
@@ -92,6 +96,9 @@ func load_slot(slot: int) -> Dictionary:
 		return {}
 	var record: Dictionary = data
 	if not record.has("state") or not (record["state"] is Dictionary):
+		return {}
+	var meta: Variant = record.get("meta", {})
+	if not (meta is Dictionary) or (_version != "" and meta.get("version", _version) != _version):
 		return {}
 	return _migrate(record)
 
@@ -173,7 +180,6 @@ func _migrate(record: Dictionary) -> Dictionary:
 	# Future migrations chain here, e.g.:
 	# if schema < 2: record = _migrate_1_to_2(record); schema = 2
 	if schema > SAVE_SCHEMA:
-		# Newer saves from a future build: accept when the state is still readable.
-		return record
+		return {}
 	record["schema"] = SAVE_SCHEMA
 	return record

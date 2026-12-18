@@ -494,3 +494,17 @@ func test_jump_past_end_finishes_gracefully() -> void:
 	assert_true(rt.start())
 	assert_true(rt.send_intent(&"advance"))
 	assert_eq(rt.state_id, VNRuntime.State.FINISHED)
+
+
+func test_failed_jump_never_signals_a_successful_ending() -> void:
+	_make_env()
+	env.write_script("main", [
+		{"op": "label", "name": "start"},
+		{"op": "jump", "script": "absent", "target": "start"},
+	])
+	var endings: Array = []
+	env.ctx.bus.script_finished.connect(func(id: StringName): endings.append(id))
+	assert_false(rt.start())
+	assert_false(rt.is_active())
+	assert_ne(rt.state_id, VNRuntime.State.FINISHED)
+	assert_true(endings.is_empty())

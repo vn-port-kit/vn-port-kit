@@ -1,95 +1,97 @@
 # Porting Guide — From Original Game to Mac + Windows
 
-This guide walks through porting a new title with VN Port Kit. The bundled demo
-("星降るアトリエ") follows exactly the same steps; its sources live in
-`tools/demo_source/`, `demo/` and `tools/build_demo.py`.
+This guide expands the workflow in [AGENTS.md](../AGENTS.md). It covers the
+configuration reference, data contract details, platform notes and the release
+checklist. The starter `game/` folder is a minimal one-line title with no
+assets; replace it with your port.
+
+First follow [Agent workflow](AGENT_WORKFLOW.md). It covers mode selection,
+independent scenes, source evidence, reruns and packaged checks. This guide
+details the shared project settings and A/B implementation. C skips IR and
+default VN UI. D owns its data, saves and presentation.
 
 ## 0. Prerequisites
 
-- Godot 4.7.2 (export templates for macOS and Windows installed for releases)
-- Python 3.11+ and `uv` (adapter tooling)
-- The original game's files (and, where applicable, permission to use its assets)
+- Godot 4.7.2 (standard build; export templates for macOS and Windows installed
+  for releases)
+- Python 3.11+ and `uv` (contract tooling and per-title converters)
+- Reverse-engineering tooling (REA or equivalent) to inspect the original data
+- The original game's files placed by the user under `original/` (and, where
+  applicable, permission to use its assets)
 
-## 1. Start from the template
-
-Copy or fork this repository. The bundled demo lives in `demo/`; **your** ported
-title goes in `game/` — the kit's defaults (`VNConfig`, the adapter's
-`--res-prefix`, the `VN` autoload fallback) already assume `res://game/...`.
+## 1. Repository layout
 
 ```
-addons/vnkit/     keep as-is (or update as a submodule)
-demo/             bundled demo title (reference example; safe to delete later)
-game/             your title lives here (created by the scaffold script)
-tools/            adapter CLI + your title's build script
-tests/            keep the kit tests; add title-specific tests
+AGENTS.md            entry contract for the agent
+original/            user-provided original game files (git/Godot-ignored input)
+game/                your ported title (skeleton is present)
+  main.tscn          keep: attaches VNAppRoot
+  title.tres         edit in place (VNConfig)
+  data/              scripts/, text/, manifest.json
+  assets/            images, audio, movies, fonts
+  gameplay/          game_plugins.gd + Mode B plugin scripts
+  ui/                optional screen/component overrides
+addons/vnkit/        keep as a library (core, contracts, default UI, devtools)
+tools/vnkit/         audit, validate-ir, text CSV, XP3 tools
+tools/tests/         Python tests for the tooling
+tests/               headless GDScript tests (runtime/UI contracts)
 ```
-
-Scaffold `game/` from the demo — it copies `demo/` to `game/` and rewrites
-`res://demo/` → `res://game/` in `project.godot` and the copied files:
-
-```bash
-./scripts/new_title.sh
-```
-
-Then replace the demo content with your own title. `demo/ui/*.gd` and
-`demo/gameplay/*.gd` deliberately avoid `class_name`, so `demo/` and `game/` can
-coexist while you keep the demo around as a reference (the test suite passes in
-both states).
-
-Remove demo-specific files when you no longer need them:
-
-- `tools/demo_source/`, `tools/demo_art/`, `tools/build_demo.py`
-- `demo/` (the whole folder), `tests/test_demo_e2e.gd`, `tests/golden/demo_trace.json`
-- `docs/images/*` (replace with your own screenshots)
-
-If you delete `demo/`, also repoint the `res://demo/...` paths in
-`tests/helpers.gd`, `tests/visual_tour.gd` and `tests/test_ui_registry.gd` to
-`res://game/...` (or replace those tests with your own fixtures).
-
-Keep `game/main.tscn` (it only attaches `VNAppRoot`) and `game/title.tres`
-(edit it in place).
 
 ## 2. Configure the title — `game/title.tres` (`VNConfig`)
 
 | Field | What to set |
 | --- | --- |
 | `title`, `subtitle`, `version` | Shown on the title screen and stored in save metadata. |
-| `base_resolution` | Design resolution of the original (the project stretch mode letterboxes it). |
+| `base_resolution` | Metadata recording the original design resolution. Set the actual window/stretch size in `project.godot` (`window/size/viewport_*`). |
 | `locales`, `default_locale` | Every locale you ship, e.g. `["ja", "ko", "en"]`. |
 | `default_script`, `start_label` | Script started by "New Game" (`main` / `start`). |
 | `data_root`, `asset_root` | Keep `res://game/data` and `res://game/assets` unless you reorganise. |
 | `title_background` | Logical image key under `ui/`, e.g. `"title_bg"` → manifest `ui/title_bg`. |
-| `characters` | `{id: {"ja": "...", "ko": "...", "en": "...", "color": "#rrggbb"}}` for nameplates. |
-| `default_vars` | Fallback values for `[name]`-style variables (overridden by `__var.<name>` and flags). |
+| `title_logo` | Optional key under `ui/` (`"title_logo"` → `ui/title_logo`); the default title screen does not draw it, override `screen:title` to use it. |
+| `characters` | `{id: {"ja": "...", "ko": "...", "en": "...", "color": "#rrggbb"}}` for every speaker id used in scripts. |
+| `default_vars` | Fallback values for `[name]`/`[var=key]` (overridden by `__var.<name>` and flags). |
 | `ui_overrides` | Logical UI ids → your scene/script paths (see `docs/UI_CONTRACTS.md`). |
 | `plugins_script` | GDScript with `func register(ctx: VNContext)` for Mode B plugins. |
 | `text_speed_cps`, `auto_delay_sec`, `save_slots` | Defaults for new players. |
 | `enable_devtools` | F1 debug overlay in debug builds. |
 
-## 3. Convert the game data with an adapter
+Also update the title-specific project settings:
 
-For KiriKiri/KAG titles, use the bundled adapter; for other engines write one
-(`docs/ADAPTERS.md` §5).
+- `project.godot`: `config/name`, `config/custom_user_dir_name` (each port needs
+  its own user dir so saves/profiles do not collide), window viewport/stretch.
+- `export_presets.cfg`: bundle identifier, product name, output paths, icons.
+- `scripts/export.sh`: output artifact names if you change preset paths.
+
+## 3. Inspect the original and write a converter
+
+The user places the original title's files under `original/` (read-only input;
+see `original/README.md`). If it is empty, ask the user to add the game files
+before porting. Use reverse-engineering tooling (REA or equivalent) on
+`original/` to inspect archives, scripts, text, assets, variables and gameplay.
+Then write a deterministic converter under `tools/build_<title>.py` that reads
+from `original/` and commit the generated `game/data/` and `game/assets/`. The
+converter is the only place that knows the original engine; it must:
+
+- decode original encodings (CP932/Shift-JIS, UTF-16, …) to UTF-8;
+- emit `game/data/scripts/*.vns` IR (see `docs/IR_SPEC.md`) with **stable text
+  IDs** (never renumber existing IDs when the source changes);
+- emit `game/data/text/<source_locale>.json`;
+- copy/convert assets into the conventional folders and emit
+  `game/data/manifest.json` (see `docs/ADAPTERS.md` for keys and layout);
+- clean stale outputs so removed scripts/text/assets do not linger;
+- record assumptions, mapping decisions and known deviations in
+  `game/PORT_NOTES.md`.
+
+Validate the result while iterating:
 
 ```bash
-# Loose files:
-uv run --project tools vnkit build-kirikiri path/to/kirikiri_project --out game/data
-
-# Or straight from an .xp3 archive:
-uv run --project tools vnkit build-kirikiri --xp3 game.xp3 --out game/data
-
-# Merge a translation sheet (id,ja,ko,en,...) in the same step:
-uv run --project tools vnkit build-kirikiri path/to/src --out game/data --translations translations.csv
-
-uv run --project tools vnkit validate-ir game/data/scripts
+uv run --project tools vnkit validate-ir --config game/title.tres
+uv run --project tools vnkit audit --root . --config res://game/title.tres
 ```
 
-Outputs: `game/data/scripts/*.vns`, `game/data/text/ja.json`,
-`game/data/manifest.json`. Scenario files may be UTF-8 or CP932 (Shift-JIS);
-both are decoded to Unicode at this boundary. See `docs/IR_SPEC.md` for the IR
-and `docs/ADAPTERS.md` for the supported KAG subset, manifest key conventions
-and the asset folder layout (`assets/bg`, `assets/chars/<id>/<pose>`,
-`assets/cg`, `assets/ui`, `assets/audio/{bgm,se,voice}`, `assets/movies`).
+`audit` cross-checks config, scripts, text tables, manifest, assets, speakers,
+UI overrides and plugin registration. `validate-ir` alone only checks script
+structure.
 
 ### Assets
 
@@ -100,10 +102,11 @@ and the asset folder layout (`assets/bg`, `assets/chars/<id>/<pose>`,
 - Movies: Ogg Theora (`.ogv`). Missing movies fall back to a labelled placeholder.
 - Original asset **file names** never reach the runtime: only logical keys in
   the manifest. That avoids macOS Unicode normalisation and case-sensitivity
-  issues; the extractor can keep original names.
+  issues; the converter can keep original names.
+- Fonts: the default theme uses `SystemFont` chains. Bundle licensed fonts under
+  `game/assets/fonts/` and override the theme for pixel-identical typography.
 - Unmapped or missing assets do not crash: the stage shows `[missing key]`
-  placeholders and `VNAssetResolver.missing_keys` lists them (also shown in the
-  F1 overlay).
+  placeholders and `VNAssetResolver.missing_keys` lists them (also in F1).
 
 ## 4. Translations
 
@@ -115,22 +118,25 @@ uv run --project tools vnkit text export-csv --data game/data --out translations
 uv run --project tools vnkit text import-csv translations.csv --data game/data
 ```
 
-- The sheet is the single source for translators; `--translations` on
-  `build-kirikiri` performs the import as part of the build.
-- Add every locale to `VNConfig.locales`; missing keys fall back to the default
-  locale and then `ja`, so partially translated titles still boot.
-- Keep text ids stable: adapters should support fixed ids (`@textid` in KAG) or
-  append new lines at the end. Reordering lines shifts sequential ids.
-- `__ui.*` keys translate the bundled default UI; `__var.name` localises the
-  default player name.
+- The sheet is the single source for translators. Non-empty cells overwrite;
+  empty cells are skipped so partial translations do not erase existing ones.
+- Add every locale to `VNConfig.locales` and create the corresponding table
+  (the audit requires every configured locale file and every scenario text id).
+- Keep text ids stable: never renumber existing lines; append or derive stable
+  ids (e.g. source-file/line based or an explicit id map).
+- `__ui.*` keys translate the bundled default UI (English fallback until
+  translated; audit reports missing UI keys as warnings).
+- `__var.name` localises the default player name / variable defaults.
 - `VNLocalization.missing_ids()` (and the F1 overlay) reveals unresolved ids.
+- Keep markup intact: `[ruby=reading]base[/ruby]`, `[br]`, `[w=N]`, `[wc]`,
+  `[b]`, `[i]`, `[color=#rrggbb]`.
 
 ## 5. Play with the default skeleton first
 
 ```bash
 godot --path . --import
-godot --path . --script res://tests/run_tests.gd   # kit + your tests
-godot --path .                                      # run the game
+godot --headless --path . -- --smoke     # automated playthrough of default_script
+godot --path .                           # run the game interactively
 ```
 
 The default UI gives you a working title screen, ADV textbox with ruby and
@@ -150,17 +156,15 @@ skin proves the IR, text tables, manifest and save states are sound.
 
 Pick the level of customisation you need (all via `ui_overrides`):
 
-1. **Theme tweak** — replace `VNTheme.build` usage by assigning your own theme to
-   overridden screens, or bundle fonts under `game/assets/fonts/`.
+1. **Theme tweak** — bundle fonts under `game/assets/fonts/` and assign your own
+   theme to overridden screens.
 2. **Component override** — subclass a default component and change only what
-   you need. Example: the demo's `demo/ui/textbox_view.gd` (copied to
-   `game/ui/textbox_view.gd` by `new_title.sh`) overrides
-   `_create_panel_style()` and `_create_nameplate_style()`; it is registered as
+   you need. Example: subclass `VNTextboxView` and override
+   `_create_panel_style()` / `_create_nameplate_style()`, then register it as
    `"component:textbox": "res://game/ui/textbox_view.tscn"`.
 3. **Screen override** — extend the screen contract and compose components from
-   the registry. Example: `demo/ui/title_screen.gd` (copied to
-   `game/ui/title_screen.gd`) extends `VNTitleScreen`, lays out its own
-   logo/menu/language chips and reuses the registry's `component:save_load` and
+   the registry. Example: extend `VNTitleScreen`, lay out your own logo/menu/
+   language chips and reuse the registry's `component:save_load` and
    `component:settings` overlays.
 4. **Full custom ADV screen** — extend `VNAdvScreen`, subscribe to the events
    you need and send intents; see `docs/UI_CONTRACTS.md` §2.
@@ -174,8 +178,7 @@ When a title has gameplay beyond ADV (raising sims, card battles, map movement,
 special menus), keep it in Godot and talk to the runtime through `plugin`
 instructions:
 
-1. In the script, emit `{"op": "plugin", "id": "my_game", "var": "result", "args": {...}}`
-   (KAG: `@plugin id="my_game" var="result" ...`).
+1. In the script, emit `{"op": "plugin", "id": "my_game", "var": "result", "args": {...}}`.
 2. Register a handler in `game/gameplay/game_plugins.gd`:
 
 ```gdscript
@@ -189,54 +192,53 @@ func register(ctx: VNContext) -> void:
 3. In `run(args)`, add your `Control` to `ctx.ui_host` (the app root), run your
    gameplay, then call `ctx.runtime.complete_plugin(score)`. The optional `var`
    stores the result in flags for `if` conditions.
-4. For headless tests/CI, complete immediately with a deterministic value
-   (the demo checks `DisplayServer.get_name() == "headless"`).
-
-The demo's `demo/gameplay/star_brew.gd` + `star_brew_ui.gd` (copied to
-`game/gameplay/` by `new_title.sh`) are a complete example: a localised overlay
-mini game with three options and a score that branches the following dialogue.
+4. For headless tests/CI, complete immediately with a deterministic value (check
+   `DisplayServer.get_name() == "headless"`).
+5. **Save state:** restoring while waiting on a plugin re-invokes the handler
+   with the same `args`; plugin-internal state is not saved automatically.
+   Either complete before saves, or persist/restore plugin state deterministically.
 
 ## 8. Verify on the target platforms
 
 ```bash
-# GDScript tests (also run on macOS/Windows runners in CI)
-godot --headless --path . --import
-godot --headless --path . --script res://tests/run_tests.gd
+./scripts/verify.sh
 
 # Exports
-godot --headless --path . --export-release "macOS" build/macos/VNPortKitDemo.zip
-godot --headless --path . --export-release "Windows Desktop" build/windows/VNPortKitDemo.exe
+godot --headless --path . --export-release "macOS" build/macos/VNPortKit.zip
+godot --headless --path . --export-release "Windows Desktop" build/windows/VNPortKit.exe
 ```
 
-The bundled `export_presets.cfg` builds a macOS universal app (x86_64 + arm64,
-ad-hoc signed) and a Windows x64 executable with an embedded PCK. Both include
-`*.vns` and `*.json` and exclude `tests/`, `docs/`, `tools/`, `build/`.
+`scripts/verify.sh` runs import, the headless smoke playthrough of the
+configured title, the GDScript suite, the Python tests, IR validation and the
+project audit. The bundled `export_presets.cfg` builds a macOS universal app
+(x86_64 + arm64, ad-hoc signed) and a Windows x64 executable with an embedded
+PCK. Both include `*.vns` and `*.json` and exclude `tests/`, `docs/`, `tools/`,
+`build/`, `scripts/`.
 
 Release checklist:
 
-- [ ] `godot --headless --path . --import` and the GDScript suite pass
-- [ ] `uv run --project tools pytest` passes (adapter, demo freshness)
+- [ ] `./scripts/verify.sh` passes (audit 0 errors; warnings resolved or noted)
 - [ ] macOS export runs: unzip, launch the `.app`, complete a playthrough
-      (`"…/Contents/MacOS/VN Port Kit Demo" --headless -- --smoke` automates a
-      full playthrough of the default script and prints `VNKit smoke test: OK`)
+      (`"…/Contents/MacOS/VN Port Kit" --headless -- --smoke` automates a full
+      playthrough of `default_script`)
 - [ ] Windows export runs on a non-Japanese locale (ko-KR / en-US) with and
       without "Beta: Use Unicode UTF-8 for worldwide language support"
 - [ ] `VNLocalization.missing_ids()` is empty; no `[missing …]` placeholders
-- [ ] Save / load / autosave / continue work across app restarts
+- [ ] Save / load / autosave / continue work across app restarts (including plugin waits)
 - [ ] Language switch updates textbox, backlog, UI strings and save previews
 - [ ] F1 overlay shows no missing assets; no script errors in the log
-- [ ] Fonts: check bundled/system fonts on both OSes (the default theme uses
-      system fonts; bundle licensed fonts if you need identical typography)
+- [ ] Fonts: check bundled/system fonts on both OSes
 - [ ] Licences for original assets, fonts and audio are cleared for release
+- [ ] `game/PORT_NOTES.md` records converter command, deviations and risks
 
 ### macOS notes
 
 - `VNTheme` uses `SystemFont` chains (Hiragino Sans/Mincho, Apple SD Gothic
   Neo, …).
 - `user://` maps to `~/Library/Application Support/Godot/app_userdata/<project name>`
-  by default. With `application/config/use_custom_user_dir=true` (as in the
-  demo, `custom_user_dir_name="vn-port-kit-demo"`) it maps to
-  `~/Library/Application Support/<custom name>`.
+  by default. With `application/config/use_custom_user_dir=true` it maps to
+  `~/Library/Application Support/<custom name>`. The skeleton uses
+  `custom_user_dir_name="vn-port-kit"`; change it per title.
 - For distribution outside ad-hoc signing, configure `codesign/*` and
   `notarization/*` in `export_presets.cfg`.
 - Retina/HiDPI works through Godot's stretch settings; `display/high_res=true`.
@@ -245,7 +247,6 @@ Release checklist:
 
 - The game uses Godot's Unicode APIs and `user://`: `%APPDATA%\Godot\app_userdata\<project name>`
   by default, or `%APPDATA%\<custom name>` with `use_custom_user_dir=true`.
-  No ANSI code page, locale or registry assumptions exist in the kit.
 - Test with the system locale set to Korean/English and toggling "Beta: Use
   Unicode UTF-8 for worldwide language support" — behaviour must be identical.
 - `application/modify_resources=false` avoids needing `rcedit` during export;
@@ -255,13 +256,15 @@ Release checklist:
 
 | Symptom | Likely cause / fix |
 | --- | --- |
-| `[missing bg/...]` placeholder | Asset not in `game/assets` or manifest key mismatch; re-run the adapter and `--import`. |
+| `audit` reports missing text id | Add the id to every locale table or fix the IR reference. |
+| `audit` reports missing asset key | Add the manifest key/path or fix the IR id/storage naming. |
+| `[missing bg/...]` placeholder | Asset not in `game/assets` or manifest key mismatch; re-run converter and `--import`. |
 | `[t_0042]` shown as text | Text id missing from every locale table; check `text/ja.json` and translations. |
 | `[vrruby reading=…]` shown literally | A plain `RichTextLabel` was used instead of `VNTextLabel`. |
 | Ruby clipped at the top | Label needs top padding `ruby_pad()` and `clip_contents = false`. |
 | Ruby reading overlaps the previous line | Call `refresh_spacing()` after changing the font size. |
-| Click does nothing on a line | The textbox consumed the click to finish typing; the next click advances (see `advance_or_complete()`). |
-| Choice index out of range | Options are indexed after `cond` filtering; always use the index from `VNChoiceItem.index`. |
+| Click does nothing on a line | The textbox consumed the click to finish typing; the next click advances. |
+| Choice index out of range | Options are indexed after `cond` filtering; use `VNChoiceItem.index`. |
 | `complete_plugin()` warns | Called while not in `WAIT_PLUGIN`, or twice for one plugin. |
 | Save file ignored | Corrupt JSON or unsupported schema; `VNSaveService.slot_info()` reports `valid: false`. |
-| `VN: VNConfig not found` | `vnkit/config_path` in `project.godot` or the path in `game/main.tscn` was moved. |
+| `VN: VNConfig not found` | `vnkit/config_path` in `project.godot` or `game/title.tres` was moved. |

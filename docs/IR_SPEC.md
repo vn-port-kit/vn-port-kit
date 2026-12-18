@@ -1,15 +1,15 @@
 # IR v1 Specification
 
-The VN Port Kit runtime executes **one** instruction set: the normalised IR
+The A/B runtime executes **one** instruction set: the normalised IR
 (`.vns`, JSON). Adapters translate original engine scripts (KAG, System4, BGI,
 …) into this IR, so the runtime, save format and UI never depend on an original
 engine.
 
 - GDScript definition: `addons/vnkit/core/vn_ir.gd`
 - Python mirror & validator: `tools/vnkit/ir.py`
-- Reference producer: `tools/vnkit/adapters/kirikiri.py`
+- Producer: each port's per-title converter under `tools/` (see `docs/ADAPTERS.md`)
 
-Keep all three in sync when changing the IR.
+Keep the GDScript/Python definitions and this document in sync when changing the IR.
 
 ## 1. Document format
 
@@ -46,6 +46,11 @@ Validation (`VNScript.from_dict`, `vnkit validate-ir`) checks:
 - every `jump`, `if`, `call` and choice `target` resolves to a label in the same
   script (a `jump` with a different `script` field is checked when executed)
 - conditions in `if` and choice options parse in the condition language
+
+All branch destinations and explicit jump script names must be non-blank strings.
+Execution errors emit `script_failed` and enter `FAILED` separately from a
+successful `script_finished`. Smoke runs also fail on absent plugins, choices
+with no visible options, missing resources and falling off the script.
 
 Runtime rule: `state.pc` points at the **next** instruction to execute. An
 instruction that waits (`say`, `choice`, `wait`, `plugin`) records its own index
@@ -95,7 +100,7 @@ Durations are seconds (adapters convert from milliseconds).
 - `prompt` (optional on the instruction): text id shown above the options.
 - If no option is visible, the choice is skipped with a warning.
 
-**Plugin** — `{"op": "plugin", "id": "star_brew", "var": "brew_score", "args": {...}}`
+**Plugin** — `{"op": "plugin", "id": "mini_game", "var": "score", "args": {...}}`
 
 - The runtime emits `plugin_requested(id, args, var)` and calls the handler
   registered for `id` via `VNContext.register_plugin(id, callable)`.
@@ -104,7 +109,7 @@ Durations are seconds (adapters convert from milliseconds).
   warning and completes with `null` so scripts never hang.
 - If `var` is set and `result` is not `null`, `state.flags[var] = result`.
 - `plugin_completed(id, result)` is emitted afterwards.
-- Headless runs of the demo plugin complete with `args.fallback`.
+- Headless runs should complete plugins deterministically (for example with an `args.fallback` value).
 
 ### Dialogue & text
 
@@ -164,8 +169,9 @@ primary := "(" expr ")" | number | string | "true" | "false" | identifier
 - `>`, `>=`, `<`, `<=`: numbers or strings; other combinations are `false`.
 - Invalid expressions make validation fail; at runtime they evaluate to `false`.
 
-Adapters are responsible for translating original expressions (for example KAG
-`f.trust >= 2` → `trust >= 2`).
+Per-title converters are responsible for translating original expressions (for
+example KAG `f.trust >= 2` → `trust >= 2`), including keeping variable names
+consistent between conditions and `set` instructions.
 
 ## 4. Text tables and markup
 
@@ -234,6 +240,11 @@ Reserved key conventions:
   re-resolved in the current locale. If a saved choice has no visible options
   any more (flags changed since saving), it is skipped and execution continues
   from the saved `pc`.
+- `pc`, `call_stack` entries and `wait.pc` are raw instruction indices. Editing a
+  released script can shift them and silently change what a save resumes on;
+  bump `VNConfig.version` and re-test saves when released data changes.
+  Explicitly different versions and future save schemas are ignored by the
+  slot service. Preserve an older file for migration before overwriting it.
 - JSON numbers are stored as floats; condition evaluation treats `2 == 2.0`.
 - Read-text history, gallery unlocks and settings live in the **profile**
   (`<user_dir>/profile.json`), not in save slots.

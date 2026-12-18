@@ -140,3 +140,13 @@ func test_library_loads_and_caches() -> void:
 	assert_has(str(lib.errors_for("broken")), "unknown op")
 	assert_null(lib.load_script("absent"))
 	env.cleanup()
+
+
+func test_empty_flow_destinations_are_errors() -> void:
+	for ins in [
+		{"op": "jump", "target": ""},
+		{"op": "call", "target": " "},
+		{"op": "jump", "target": "start", "script": ""},
+		{"op": "choice", "options": [{"text": "t", "target": ""}]},
+	]:
+		assert_ne(VNIr.validate_instruction(ins, 0), "", str(ins))

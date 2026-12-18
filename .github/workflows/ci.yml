@@ -58,14 +58,29 @@ jobs:
           Rename-Item -Path (Join-Path $dest "Godot_v${version}_win64.exe") -NewName "godot.exe"
           Add-Content -Path $env:GITHUB_PATH -Value $dest
 
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
       - name: Import project
-        run: godot --headless --path . --import
+        run: python scripts/check_godot.py import godot --headless --path . --import
 
       - name: Run GDScript test suite
-        run: godot --headless --path . --script res://tests/run_tests.gd
+        run: python scripts/check_godot.py suite godot --headless --path . --script res://tests/run_tests.gd
+
+      - name: Install uv for isolated game fixtures
+        if: runner.os == 'Linux'
+        uses: astral-sh/setup-uv@v7
+
+      - name: Exercise all game modes
+        if: runner.os == 'Linux'
+        run: uv run --project tools pytest -q tools/tests/test_games.py
+
+      - name: Headless smoke playthrough
+        run: python scripts/check_godot.py smoke godot --headless --path . -- --smoke
 
   python-tests:
-    name: Python tooling tests & demo freshness
+    name: Python tooling tests & contract audit
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -80,11 +95,11 @@ jobs:
       - name: Run pytest
         run: uv run --project tools pytest
 
-      - name: Verify demo data is up to date with its source
-        run: uv run --project tools python tools/build_demo.py --check
-
       - name: Validate committed IR scripts
-        run: uv run --project tools vnkit validate-ir demo/data/scripts
+        run: uv run --project tools vnkit validate-ir --config game/title.tres
+
+      - name: Audit the ported title contract
+        run: uv run --project tools vnkit audit --root . --config res://game/title.tres
 
   export:
     name: Export macOS & Windows builds
@@ -117,32 +132,32 @@ jobs:
           fi
 
       - name: Import project
-        run: godot --headless --path . --import
+        run: python3 scripts/check_godot.py import godot --headless --path . --import
 
       - name: Export macOS (universal)
         run: |
           mkdir -p build/macos build/windows
-          godot --headless --path . --export-release "macOS" build/macos/VNPortKitDemo.zip
+          python3 scripts/check_godot.py export godot --headless --path . --export-release "macOS" build/macos/VNPortKit.zip
 
       - name: Export Windows (x64)
-        run: godot --headless --path . --export-release "Windows Desktop" build/windows/VNPortKitDemo.exe
+        run: python3 scripts/check_godot.py export godot --headless --path . --export-release "Windows Desktop" build/windows/VNPortKit.exe
 
       - name: Smoke-test the exported macOS app
         run: |
           rm -rf build/macos/app
-          unzip -q build/macos/VNPortKitDemo.zip -d build/macos/app
+          unzip -q build/macos/VNPortKit.zip -d build/macos/app
           APP="$(find build/macos/app -maxdepth 1 -name '*.app' | head -1)"
           lipo -info "$APP/Contents/MacOS/"*
-          "$APP/Contents/MacOS/"* --headless -- --smoke
+          python3 scripts/check_godot.py smoke "$APP/Contents/MacOS/"* --headless -- --smoke
 
       - name: Upload macOS build
         uses: actions/upload-artifact@v7
         with:
-          name: vn-port-kit-demo-macos
-          path: build/macos/VNPortKitDemo.zip
+          name: vn-port-kit-macos
+          path: build/macos/VNPortKit.zip
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v7
         with:
-          name: vn-port-kit-demo-windows
-          path: build/windows/VNPortKitDemo.exe
+          name: vn-port-kit-windows
+          path: build/windows/VNPortKit.exe
