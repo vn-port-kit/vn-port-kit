@@ -40,7 +40,8 @@ uv run --project tools pytest
 | `vnkit text export-csv --data <data_dir> --out <sheet.csv> [--locales ja,ko,en]` | Export every locale table into one translation sheet. |
 | `vnkit text import-csv <sheet.csv> --data <data_dir>` | Merge edited cells back into `text/<locale>.json`. |
 | `vnkit pack-xp3 <src_dir> <out.xp3> [--no-compress]` | Pack a directory into a standard XP3 archive (deterministic output). |
-| `vnkit extract-xp3 <archive.xp3> <out_dir>` | Extract a standard XP3 archive. |
+| `vnkit extract-xp3 <archive.xp3> <out_dir>` | Stream-extract a standard XP3 archive entry-by-entry without loading the whole file into memory. |
+| `vnkit compare-images <ref.png> <actual.png> [--max-mae N] [--diff-out diff.png] [--json]` | Decode two PNG screenshots (stdlib only) and compute dimensions, MAE, RMSE, diff pixel ratio and similarity. |
 
 `vnkit.xp3` is a reusable helper for the standard KiriKiri XP3 container (raw +
 zlib segments/indexes, v1/v2 indirect index, Adler-32 verification, path
@@ -87,6 +88,10 @@ Manifest shape:
 
 ## 3. Writing a per-title converter
 
+See [examples/minimal_port/](../examples/minimal_port/README.md) for a runnable
+reference converter (`build_sample.py`), Mode B plugin (`sample_plugin.gd`) and
+textbox override (`custom_textbox.gd`).
+
 Create `tools/build_<title>.py` (Python 3.11+, standard library preferred) and
 run it with `uv run --project tools python tools/build_<title>.py`. It should:
 
@@ -115,10 +120,14 @@ extending the IR; extend IR only when a feature is reusable across titles.
 
 ## 4. Translation workbench
 
-The audit rejects duplicate JSON keys. It checks neutral markup nesting,
-variable counts and ordered control tags across translations. Variables may
-move and ruby readings may be translated. C checks all nonempty default
-table entries against every locale. D owns equivalent title-specific checks.
+The audit rejects duplicate JSON keys and validates neutral markup syntax and
+nesting in every locale. Variable placeholder counts (`[name]`, `[var=key]`)
+must match the default locale (order may change). Locale-specific typography
+(`[ruby=...]`, `[br]`, `[b]`, `[i]`, `[color=...]`) may differ freely across
+languages so Japanese furigana and line breaks never block Korean or English
+translations; pause tag differences (`[w=...]`, `[wc]`) are reported as
+warnings. C checks all nonempty default table entries against every locale. D
+owns equivalent title-specific checks.
 In every mode, exercise language switching, inspect fallback text and validate
 image labels separately. Review changed source strings even if the ID stayed
 the same.
@@ -154,9 +163,9 @@ titles; implement them in your converter as needed, and record deviations.
   `[ruby=reading]base[/ruby]`; `[l]`/`[r]`/`[p]` → `[br]`/`[br][wc]`;
   `[w time=500]` → `[w=500]`; `[em]…[/em]` → `[b]…[/b]`.
 - **Variable namespaces:** KAG `f.`, `sf.`, `tf.` have different lifetimes.
-  The IR condition language uses one flat flag map, so strip prefixes
-  consistently for both conditions and `@set` variables (and avoid collisions
-  between `f.x`/`sf.x`), or encode the namespace in the flag name on both sides.
+  Map KAG `sf.*` directly to `sf.*` in IR `set` and conditions (persisted in
+  `profile.json` across playthroughs). Strip `f.` / `tf.` consistently or
+  namespace them so session flags never collide with `sf.*`.
 - **Expressions:** the IR condition language is small (`== != >= <= > <`,
   `&& || !`, `and or not`, numbers, strings, booleans, parentheses, flags).
   Convert original expressions explicitly; move side effects/complex TJS

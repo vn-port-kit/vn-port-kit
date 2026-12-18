@@ -126,24 +126,58 @@ func unregister_plugin(id: String) -> bool:
 
 
 ## Returns the variables available to text interpolation (`[name]`, `[var=key]`).
-## Precedence: game flags > locale defaults (`__var.<key>`) > config defaults.
-func variables() -> Dictionary:
+## Precedence: session flags > persistent `sf.*` flags > locale defaults (`__var.<key>`) > config defaults.
+func variables(override_vars: Dictionary = {}) -> Dictionary:
 	var vars: Dictionary = config.default_vars.duplicate(true)
 	var localized: Dictionary = loc.var_defaults()
 	for key in localized:
-		vars[str(key)] = str(localized[key])
+		vars[str(key)] = _format_var(localized[key])
+	if profile != null:
+		for key in profile.flags:
+			var pv: Variant = profile.flags[key]
+			if typeof(pv) in [TYPE_STRING, TYPE_STRING_NAME, TYPE_INT, TYPE_FLOAT, TYPE_BOOL]:
+				vars["sf." + str(key)] = _format_var(pv)
 	for key in state.flags:
 		var value: Variant = state.flags[key]
 		if typeof(value) in [TYPE_STRING, TYPE_STRING_NAME, TYPE_INT, TYPE_FLOAT, TYPE_BOOL]:
-			vars[str(key)] = str(value)
+			vars[str(key)] = _format_var(value)
+	for key in override_vars:
+		vars[str(key)] = _format_var(override_vars[key])
 	return vars
+
+
+## Captures current flag values (`state.flags` and `sf.*`) referenced by [param raw_markup].
+## Locale defaults (`__var.*`) are intentionally omitted so language switches still apply.
+func flag_variables_for(raw_markup: String) -> Dictionary:
+	var out: Dictionary = {}
+	for var_name in VNText.referenced_vars(raw_markup):
+		if var_name.begins_with("sf.") and profile != null:
+			var skey: String = var_name.substr(3)
+			if profile.has_flag(skey):
+				var sv: Variant = profile.get_flag(skey)
+				if typeof(sv) in [TYPE_STRING, TYPE_STRING_NAME, TYPE_INT, TYPE_FLOAT, TYPE_BOOL]:
+					out[var_name] = _format_var(sv)
+		elif state.flags.has(var_name):
+			var fv: Variant = state.flags[var_name]
+			if typeof(fv) in [TYPE_STRING, TYPE_STRING_NAME, TYPE_INT, TYPE_FLOAT, TYPE_BOOL]:
+				out[var_name] = _format_var(fv)
+	return out
+
+
+static func _format_var(value: Variant) -> String:
+	# JSON parses integer literals in scripts/saves as floats; render whole numbers cleanly.
+	if typeof(value) == TYPE_FLOAT:
+		var f: float = float(value)
+		if is_finite(f) and f == floor(f) and absf(f) <= 9007199254740991.0:
+			return str(int(f))
+	return str(value)
 
 
 ## Breaks reference cycles so the context can be freed. Call it when discarding a
 ## context (tests, tools, or application shutdown); the context is unusable after.
 func dispose() -> void:
 	if runtime != null:
-		runtime.stop()
+		runtime.dispose()
 		runtime.ctx = null
 	if flow != null:
 		flow.ctx = null

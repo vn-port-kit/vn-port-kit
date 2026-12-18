@@ -34,11 +34,12 @@ def _read(path: Path) -> dict:
 
 def build_digest(root: Path, artifacts: dict, hashes) -> str:
     """Bind successful checks to the actual project inputs, outputs and environment."""
+    artifact_paths = proof.artifacts(root)
     files = [root / name for name in ("project.godot", "export_presets.cfg", "build/port-verify.log")]
-    files.extend(root / proof.ARTIFACTS[name] for name in artifacts)
+    files.extend(root / artifact_paths[name] for name in artifacts)
     files.extend((root / "tools").glob("*.py"))
     files.extend(root / "tools" / name for name in ("pyproject.toml", "uv.lock"))
-    for folder in ("addons", "game", "scripts", "tests", "tools/vnkit", "tools/tests"):
+    for folder in ("addons", "game", "scripts", "tools/vnkit"):
         files.extend((root / folder).rglob("*"))
     digest = hashlib.sha256()
     for path in sorted(files):
@@ -55,10 +56,11 @@ def _run_status(root, revision, completed_export, selected, hashes):
     if completed_export is None and receipt.get("revision") != revision:
         return False, {}, None
     built = receipt.get("exported") if completed_export is None else completed_export
+    artifact_paths = proof.artifacts(root)
     artifacts = {}
     if built:
         for target in selected:
-            path = root / proof.ARTIFACTS[target]
+            path = root / artifact_paths[target]
             if not path.is_file() or not path.stat().st_size:
                 if completed_export:
                     raise ValueError(f"missing or empty {target} export")
@@ -199,7 +201,7 @@ def review(root: Path, revision: str, checks: Path | None = None, batch: Path | 
                 raise ValueError(f"{unit}: supply separate comparison file and implementation dependencies")
             fingerprint(comparison)
             doc = _read(root / comparison)
-            actual = proof.comparison(doc, unit, research[ref], selected)
+            actual = proof.comparison(doc, unit, research[ref], selected, root=root)
             if comparison == actual:
                 raise ValueError(f"{unit}: comparison needs a separate export capture")
             common = ["project.godot", "game/title.tres", "export_presets.cfg"]

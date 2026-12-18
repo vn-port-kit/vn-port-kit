@@ -324,8 +324,16 @@ func test_restore_rejects_unknown_script_and_bad_state() -> void:
 func test_incompatible_save_is_excluded_from_continue() -> void:
 	_make()
 	assert_true(env.ctx.save.save_slot(1, {"coins": 4}))
+	var valid_info: Dictionary = env.ctx.save.slot_info(1)
+	assert_eq(valid_info.get("status"), "valid")
 	env.config.version = "2.0.0"
 	env.build_context()
 	assert_eq(env.ctx.save.latest_slot(), -1)
 	assert_true(env.ctx.save.load_slot(1).is_empty())
 	assert_true(FileAccess.file_exists(env.ctx.save.save_path(1)))
+	var incompat_info: Dictionary = env.ctx.save.slot_info(1)
+	assert_eq(incompat_info.get("status"), "incompatible")
+	assert_eq(incompat_info.get("saved_version"), "1.0.0")
+	VNStorage.write_text(env.ctx.save.save_path(2), "{bad json")
+	assert_eq(env.ctx.save.slot_info(2).get("status"), "corrupt")
+	assert_eq(env.ctx.save.slot_info(3).get("status"), "empty")

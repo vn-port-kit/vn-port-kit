@@ -1,37 +1,61 @@
-"""Compare VNText tokens while allowing translated readings and word order."""
+"""Inspect VNText neutral markup for syntax, variables and pacing tags.
+
+Syntax and tag nesting are validated strictly in every locale. Variable
+placeholders (`[name]`, `[var=key]`) must match the default locale (order may
+change). Locale-specific typography (`[ruby=...]`, `[br]`, `[b]`, `[i]`,
+`[color=...]`) may differ freely across translations, while pause tag counts
+(`[w=...]`, `[wc]`) are tracked separately so differences can be reported as
+warnings without blocking natural translations.
+"""
+
+from __future__ import annotations
 
 import re
 from collections import Counter
+from dataclasses import dataclass
 
 
-def signature(text: str):
-    stack = []
-    controls = []
-    variables = Counter()
+@dataclass(frozen=True)
+class MarkupInfo:
+    """Validated markup summary for one text entry."""
+
+    variables: Counter[str]
+    pauses: Counter[str]
+
+
+def inspect(text: str) -> MarkupInfo:
+    """Validates neutral markup in `text` and returns variable and pause counts."""
+    stack: list[str] = []
+    variables: Counter[str] = Counter()
+    pauses: Counter[str] = Counter()
     for match in re.finditer(r"\\[\[\]]|\[([^\]]*)\]", text):
         token = match[1]
         if not token:
             continue
-        name, _, value = token.partition("=")
+        name, has_eq, value = token.partition("=")
         if token == "name":
             variables["name"] += 1
-        elif name == "var":
+        elif name == "var" and has_eq:
             if not value:
                 raise ValueError("empty variable")
             variables[value] += 1
-        elif token in ("b", "i") or name in ("color", "ruby") and "=" in token:
-            if "=" in token and not value:
+        elif token in ("b", "i") or (name in ("color", "ruby") and has_eq):
+            if has_eq and not value:
                 raise ValueError(f"empty {name}")
             stack.append(name)
-            controls.append(name if name == "ruby" else token)
         elif token in ("/b", "/i", "/color", "/ruby"):
             if not stack or stack.pop() != name[1:]:
                 raise ValueError(f"unexpected [{token}]")
-            controls.append(token)
-        elif token in ("br", "wc", "w") or name == "w":
+        elif token in ("wc", "w") or (name == "w" and has_eq):
             if token != "w" and name == "w" and not value.isdecimal():
                 raise ValueError(f"invalid wait [{token}]")
-            controls.append(token)
+            pauses["wc" if token == "wc" else "w"] += 1
     if stack:
         raise ValueError(f"unclosed [{stack[-1]}]")
-    return controls, variables
+    return MarkupInfo(variables=variables, pauses=pauses)
+
+
+def signature(text: str) -> tuple[Counter[str], Counter[str]]:
+    """Backwards-compatible helper returning `(variables, pauses)` after validation."""
+    info = inspect(text)
+    return info.variables, info.pauses

@@ -63,6 +63,18 @@ _ONE_CHAR_OPS = ("!", ">", "<", "(", ")")
 _COMPARE_OPS = ("==", "!=", ">=", "<=", ">", "<")
 
 
+def _is_ascii_digit(ch: str) -> bool:
+    return "0" <= ch <= "9"
+
+
+def _is_ident_start(ch: str) -> bool:
+    return ("a" <= ch <= "z") or ("A" <= ch <= "Z") or ch == "_"
+
+
+def _is_ident_part(ch: str) -> bool:
+    return _is_ident_start(ch) or _is_ascii_digit(ch) or ch in ".:" or ord(ch) >= 0x80
+
+
 def _tokenize_condition(expr: str) -> tuple[list[tuple[str, Any]], str]:
     """Tokenizes a condition expression. Returns `(tokens, error)`."""
     tokens: list[tuple[str, Any]] = []
@@ -82,11 +94,14 @@ def _tokenize_condition(expr: str) -> tuple[list[tuple[str, Any]], str]:
             tokens.append(("op", ch))
             i += 1
             continue
-        if ch.isdigit() or (ch == "-" and i + 1 < n and expr[i + 1].isdigit()):
+        if _is_ascii_digit(ch) or (ch == "-" and i + 1 < n and _is_ascii_digit(expr[i + 1])):
             start = i
             i += 1
             seen_dot = False
-            while i < n and (expr[i].isdigit() or (expr[i] == "." and not seen_dot and i + 1 < n and expr[i + 1].isdigit())):
+            while i < n and (
+                _is_ascii_digit(expr[i])
+                or (expr[i] == "." and not seen_dot and i + 1 < n and _is_ascii_digit(expr[i + 1]))
+            ):
                 if expr[i] == ".":
                     seen_dot = True
                 i += 1
@@ -110,10 +125,10 @@ def _tokenize_condition(expr: str) -> tuple[list[tuple[str, Any]], str]:
                 return tokens, "unterminated string literal"
             tokens.append(("str", ""))
             continue
-        if ch.isalpha() or ch == "_":
+        if _is_ident_start(ch):
             start = i
             i += 1
-            while i < n and (expr[i].isalnum() or expr[i] in "_.:" or ord(expr[i]) >= 0x80):
+            while i < n and _is_ident_part(expr[i]):
                 i += 1
             tokens.append(("ident", expr[start:i]))
             continue
@@ -292,8 +307,10 @@ def validate_document(doc: Any) -> list[str]:
                         cond_error = validate_condition(str(opt["cond"]))
                         if cond_error:
                             errors.append(f"instruction {i} (choice): option {oi} invalid condition: {cond_error}")
-                    if "set" in opt and isinstance(opt["set"], dict) and "operator" in opt["set"]:
-                        if opt["set"]["operator"] not in SET_OPERATORS:
+                    if "set" in opt and opt["set"] is not None:
+                        if not isinstance(opt["set"], dict):
+                            errors.append(f"instruction {i} (choice): option {oi} 'set' must be an object")
+                        elif "operator" in opt["set"] and opt["set"]["operator"] not in SET_OPERATORS:
                             errors.append(f"instruction {i} (choice): option {oi} invalid set operator")
         if op == "wait":
             sec = ins.get("sec")

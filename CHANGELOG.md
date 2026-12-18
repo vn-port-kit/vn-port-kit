@@ -6,6 +6,53 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added — Hardening, global flags, visual diffing and port reference
+
+- Persistent cross-playthrough system flags (`sf.*`) stored in `VNProfile.flags`
+  and supported across IR `set`, `VNCondition`, `plugin.var`, and `[var=sf.*]`
+  text interpolation.
+- Zero-dependency stdlib PNG decoder and visual comparison tool
+  (`vnkit.imagediff`, `vnkit compare-images`) plus mechanical PNG dimension and
+  optional `max_mae`/`max_diff_ratio` enforcement in `proof.comparison()`.
+- Minimal reference port under `examples/minimal_port/` (deterministic
+  converter, Mode B plugin with deterministic headless path, and `VNTextboxView`
+  override; ignored by Godot and excluded from exports).
+- Dynamic export artifact path resolution from `export_presets.cfg` in
+  `vnkit.proof`, `vnkit.evidence` and `scripts/export.sh`, plus `VN_GODOT_VERSION`
+  override in `scripts/verify.sh`.
+- Streaming XP3 reader/extractor (`xp3.iter_xp3`, seek-based `list_xp3`/`extract_xp3`)
+  that validates paths upfront and avoids loading multi-GB archives into RAM.
+- Backlog flag-variable snapshots, ruby/BBCode rendering (`VNTextLabel`), and
+  voice replay buttons (`voice_replay_requested`); dynamically localised save
+  previews and confirmation before overwriting incompatible or corrupt saves.
+
+### Fixed
+
+- Translation markup audit (`tools/vnkit/markup.py`, `audit.py`) now enforces
+  strict syntax/nesting and variable parity while allowing locale-specific
+  `[ruby]`, `[br]`, and formatting tags to differ freely across translations
+  (reporting pause tag differences as warnings instead of errors).
+- `VNStageView` now emits `movie_stopped` on movie/placeholder completion (and
+  via `stop_movie()`) to clear `state.stage["movie"]`, while transient one-shot
+  FX (`shake`, `flash`) no longer stick in save snapshots and persistent
+  `fade_out`/custom FX restore cleanly on `rebuild()`.
+- `VNRubyEffect` and `VNTextLabel` now isolate glyph buffers per label
+  instance (`owner_id`), separate adjacent identical readings via
+  `relative_index`, avoid duplicating readings across wrapped lines, and centre
+  using actual `TextServer` glyph advances.
+- `VNTextboxView` now resumes typing at `[wc]` click-waits (showing the continue
+  indicator while paused), fast-forwards mid-typing clicks to the next `[wc]`,
+  and caps per-frame character reveal so large deltas never overshoot pauses.
+- `VNContext.variables()` renders whole-number JSON floats without `.0`.
+- `VNAdvScreenDefault` captures save thumbnails on demand (before opening
+  overlays or during autosave) instead of running GPU readbacks every 0.4s;
+  title and gallery screens no longer poll `grab_focus()` every frame.
+- `tools/vnkit/ir.py` and `addons/vnkit/core/vn_ir.gd` now match on ASCII
+  identifier/digit rules, `choice.options[*].set` validation, and `bgm.fade`
+  type checks.
+- `evidence.build_digest()` excludes unrelated `tests/` and `tools/tests/`
+  edits so test-only changes do not churn build receipts.
+
 ### Added — Agent workflow and independent scenes
 
 - Source fingerprinting, converter coverage, JSON diagnostics and local phase history.

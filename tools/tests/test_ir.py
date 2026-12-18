@@ -58,6 +58,8 @@ def test_valid_conditions(expr):
     "trust + 1",
     "&& flag",
     "trust >= 2 &&",
+    "好感度 >= 1",
+    "trust >= ２",
 ])
 def test_invalid_conditions(expr):
     assert ir.validate_condition(expr) != ""

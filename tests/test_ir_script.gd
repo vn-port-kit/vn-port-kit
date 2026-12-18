@@ -110,6 +110,10 @@ func test_invalid_fields() -> void:
 	assert_has(VNIr.validate_instruction({"op": "label", "name": ""}, 0), "must not be empty")
 	assert_eq(VNIr.validate_instruction({"op": "char_show", "char": "a", "pose": "smile", "pos": 0.5}, 0), "")
 	assert_eq(VNIr.validate_instruction("not a dict", 0), "instruction 0: expected an object")
+	assert_has(VNIr.validate_instruction({"op": "choice", "options": [{"text": "t", "target": "a", "set": {"var": "x", "operator": "**", "value": 1}}]}, 0), "invalid set operator")
+	assert_has(VNIr.validate_instruction({"op": "choice", "options": [{"text": "t", "target": "a", "set": "bad"}]}, 0), "'set' must be an object")
+	assert_has(VNIr.validate_instruction({"op": "bgm", "id": "b", "fade": "fast"}, 0), "'fade'")
+	assert_has(VNIr.validate_instruction({"op": "bgm", "id": "b", "fade": true}, 0), "'fade'")
 
 
 func test_load_file_errors() -> void:

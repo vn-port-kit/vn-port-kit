@@ -24,6 +24,7 @@ var _title: Label = null
 var _hint: Label = null
 var _auto_button: Button = null
 var _grid: GridContainer = null
+var _confirm: VNConfirmDialog = null
 var _built: bool = false
 
 
@@ -86,18 +87,77 @@ func _on_slot_pressed(slot: int) -> void:
 	if _mode == "save":
 		if slot == 0:
 			return
-		if _ctx.flow.save_slot(slot):
-			slot_saved.emit(slot)
-			refresh()
-			_hint.text = "%s: %s" % [VNUiText.text(_ctx, "saved", "Saved"), _slot_name(slot)]
-			if _ctx.bus != null:
-				_ctx.bus.notify.emit(_hint.text)
+		var status: String = str(info.get("status", "empty"))
+		if status in ["incompatible", "corrupt"]:
+			_confirm_overwrite_preserved(slot, info)
+			return
+		_perform_save(slot)
 	else:
 		if not bool(info.get("valid", false)):
 			return
 		if _ctx.flow.load_slot(slot):
 			slot_loaded.emit(slot)
 			close()
+
+
+func _perform_save(slot: int) -> void:
+	if _ctx.flow.save_slot(slot):
+		slot_saved.emit(slot)
+		refresh()
+		_hint.text = "%s: %s" % [VNUiText.text(_ctx, "saved", "Saved"), _slot_name(slot)]
+		if _ctx.bus != null:
+			_ctx.bus.notify.emit(_hint.text)
+
+
+func _confirm_overwrite_preserved(slot: int, info: Dictionary) -> void:
+	if _confirm == null:
+		_confirm = VNConfirmDialog.new()
+		add_child(_confirm)
+		_confirm.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_confirm.z_index = 10
+		_confirm.setup(_ctx)
+	var detail: String = _unusable_label(info)
+	var prompt: String = VNUiText.text(
+		_ctx,
+		"confirm_overwrite_incompatible",
+		"Overwrite existing incompatible or corrupt save?"
+	)
+	_confirm.ask(
+		"%s (%s)" % [prompt, detail],
+		func(): _perform_save(slot),
+		VNUiText.text(_ctx, "save", "Save"),
+		VNUiText.text(_ctx, "cancel", "Cancel")
+	)
+
+
+func _resolve_chapter_label(meta: Dictionary) -> String:
+	var chapter_id: String = str(meta.get("chapter", ""))
+	if chapter_id != "" and _ctx != null and _ctx.loc != null and _ctx.loc.has(chapter_id):
+		return VNText.plain_text(VNText.resolve(_ctx.loc.text(chapter_id), _ctx.variables()))
+	return str(meta.get("chapter_title", ""))
+
+
+func _resolve_preview_text(meta: Dictionary) -> String:
+	var text_id: String = str(meta.get("preview_text_id", ""))
+	var speaker_id: String = str(meta.get("preview_speaker_id", ""))
+	var preview: String = str(meta.get("preview", ""))
+	var speaker: String = str(meta.get("speaker_name", ""))
+	if text_id != "" and _ctx != null and _ctx.loc != null and _ctx.loc.has(text_id):
+		var preview_vars: Dictionary = meta.get("preview_vars", {}) if meta.get("preview_vars") is Dictionary else {}
+		preview = VNText.plain_text(VNText.resolve(_ctx.loc.text(text_id), _ctx.variables(preview_vars)))
+		speaker = _ctx.loc.speaker_name(speaker_id) if speaker_id != "" else ""
+	return ("%s「%s」" % [speaker, preview]) if speaker != "" and preview != "" else (preview if preview != "" else "—")
+
+
+func _unusable_label(info: Dictionary) -> String:
+	var status: String = str(info.get("status", "empty"))
+	if status == "incompatible":
+		var base: String = VNUiText.text(_ctx, "incompatible_slot", "Incompatible save")
+		var ver: String = str(info.get("saved_version", ""))
+		return "%s (v%s)" % [base, ver] if ver != "" else base
+	if status == "corrupt":
+		return VNUiText.text(_ctx, "corrupt_slot", "Corrupt save")
+	return VNUiText.text(_ctx, "empty_slot", "Empty slot")
 
 
 func _rebuild_auto() -> void:
@@ -190,17 +250,17 @@ func _style_slot_button(button: Button, info: Dictionary, slot: int, is_auto: bo
 	column.add_child(name_label)
 
 	if valid:
-		var chapter: String = str(meta.get("chapter_title", ""))
+		var chapter: String = _resolve_chapter_label(meta)
 		if chapter != "":
 			column.add_child(_make_clipped_label(chapter, 17, VNTheme.TEXT))
-		var preview: String = str(meta.get("preview", ""))
-		var speaker: String = str(meta.get("speaker_name", ""))
-		var preview_text: String = ("%s「%s」" % [speaker, preview]) if speaker != "" and preview != "" else (preview if preview != "" else "—")
+		var preview_text: String = _resolve_preview_text(meta)
 		column.add_child(_make_clipped_label(preview_text, 14, VNTheme.TEXT_MUTED))
 		var footer_text: String = "%s  ·  %s" % [_format_date(float(info.get("saved_at", 0.0))), _format_playtime(float(meta.get("playtime", 0.0)))]
 		column.add_child(_make_clipped_label(footer_text, 12, VNTheme.TEXT_DIM))
 	else:
-		column.add_child(_make_clipped_label(VNUiText.text(_ctx, "empty_slot", "Empty slot"), 16, VNTheme.TEXT_DIM))
+		var status: String = str(info.get("status", "empty"))
+		var color: Color = VNTheme.DANGER if status in ["incompatible", "corrupt"] else VNTheme.TEXT_DIM
+		column.add_child(_make_clipped_label(_unusable_label(info), 16, color))
 
 	# Highlight the currently active card style slightly for the autosave row.
 	if is_auto:

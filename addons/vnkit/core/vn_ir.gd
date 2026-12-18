@@ -106,6 +106,12 @@ static func validate_instruction(ins: Variant, index: int) -> String:
 					var cerr: String = VNCondition.validate(str(opt["cond"]))
 					if cerr != "":
 						return "instruction %d (choice): option %d invalid condition: %s" % [index, oi, cerr]
+				if opt.has("set") and opt["set"] != null:
+					if not (opt["set"] is Dictionary):
+						return "instruction %d (choice): option %d 'set' must be an object" % [index, oi]
+					var opt_set: Dictionary = opt["set"]
+					if opt_set.has("operator") and not str(opt_set["operator"]) in SET_OPS:
+						return "instruction %d (choice): option %d invalid set operator '%s'" % [index, oi, str(opt_set["operator"])]
 		"wait":
 			if not (typeof(ins["sec"]) in [TYPE_INT, TYPE_FLOAT]) or float(ins["sec"]) < 0.0:
 				return "instruction %d (wait): 'sec' must be a non-negative number" % index
@@ -114,7 +120,7 @@ static func validate_instruction(ins: Variant, index: int) -> String:
 			if not (pos is String or pos is float or pos is int):
 				return "instruction %d (char_show): 'pos' must be a name or a number" % index
 		"bgm":
-			if ins.has("fade") and float(ins["fade"]) < 0.0:
+			if ins.has("fade") and (not (typeof(ins["fade"]) in [TYPE_INT, TYPE_FLOAT]) or float(ins["fade"]) < 0.0):
 				return "instruction %d (bgm): 'fade' must not be negative" % index
 	return ""
 

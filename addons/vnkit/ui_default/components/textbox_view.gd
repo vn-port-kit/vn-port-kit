@@ -111,15 +111,47 @@ func clear() -> void:
 
 
 ## Handles a click / confirm press. Returns `true` when the press was consumed by
-## the typewriter (completing the line); returns `false` when the line is already
+## the typewriter (resuming from a `[wc]` click-wait, fast-forwarding to the next
+## `[wc]`, or completing the line); returns `false` when the line is already
 ## complete and the caller should send the `advance` intent.
 func advance_or_complete() -> bool:
 	if _line == null:
 		return false
-	if _typing or _wait_click:
+	if _wait_click:
+		_resume_from_click_wait()
+		return true
+	if _typing:
+		var next_wc: int = _find_next_click_wait()
+		if next_wc >= 0:
+			var target_at: int = int(_pauses[next_wc].get("at", _total))
+			_revealed = float(mini(target_at, _total))
+			_pause_timer = 0.0
+			_next_pause = next_wc + 1
+			_update_visible()
+			_wait_click = true
+			_indicator.visible = true
+			return true
 		complete()
 		return true
 	return false
+
+
+func _resume_from_click_wait() -> void:
+	_wait_click = false
+	_pause_timer = 0.0
+	_indicator.visible = false
+	if _advance_pauses():
+		_handle_pause_state()
+		return
+	if _revealed >= float(_total):
+		_finish_typing()
+
+
+func _find_next_click_wait() -> int:
+	for idx in range(_next_pause, _pauses.size()):
+		if int(_pauses[idx].get("ms", 0)) < 0:
+			return idx
+	return -1
 
 
 ## Reveals the whole line immediately.
@@ -161,17 +193,21 @@ func _process(delta: float) -> void:
 	if _wait_click:
 		return
 	if _pause_timer > 0.0:
-		_pause_timer -= delta
-		if _pause_timer > 0.0:
+		if delta < _pause_timer:
+			_pause_timer -= delta
 			return
+		delta -= _pause_timer
 		_pause_timer = 0.0
 
-	# Reveal characters according to the configured speed.
+	# Reveal characters according to the configured speed without overshooting a pending pause.
 	var cps: float = float(_ctx.settings.get_value("text_speed", 45.0))
 	if cps <= 0.0:
 		complete()
 		return
-	_revealed = minf(_revealed + cps * delta, float(_total))
+	var cap: float = float(_total)
+	if _next_pause < _pauses.size():
+		cap = minf(cap, float(int(_pauses[_next_pause].get("at", _total))))
+	_revealed = minf(_revealed + cps * delta, cap)
 	_update_visible()
 	if _advance_pauses():
 		_handle_pause_state()
@@ -282,6 +318,7 @@ func _advance_pauses() -> bool:
 		var ms: int = int(pause.get("ms", 0))
 		if ms < 0:
 			_wait_click = true
+			_indicator.visible = true
 			return true
 		if ms > 0:
 			_pause_timer = float(ms) / 1000.0

@@ -175,6 +175,35 @@ static func visible_length(resolved: String) -> int:
 	return int(typing_plan(resolved)["total"])
 
 
+## Returns the distinct variable keys referenced by `[name]` / `[var=key]` in [param markup].
+static func referenced_vars(markup: String) -> PackedStringArray:
+	var found: Dictionary = {}
+	var i: int = 0
+	var n: int = markup.length()
+	while i < n:
+		var ch: String = markup[i]
+		if ch == "\\" and i + 1 < n and (markup[i + 1] == "[" or markup[i + 1] == "]"):
+			i += 2
+			continue
+		if ch != "[":
+			i += 1
+			continue
+		var close: int = markup.find("]", i + 1)
+		if close < 0:
+			break
+		var inner: String = markup.substr(i + 1, close - i - 1)
+		if inner == "name":
+			found["name"] = true
+		elif inner.begins_with("var="):
+			var key: String = inner.substr(4)
+			if key != "":
+				found[key] = true
+		i = close + 1
+	var keys: PackedStringArray = PackedStringArray(found.keys())
+	keys.sort()
+	return keys
+
+
 # --- Internals ---------------------------------------------------------------
 
 static func _classify(inner: String) -> String:

@@ -444,7 +444,7 @@ func play_transition(kind: String, dur: float = 0.3) -> void:
 			play_transition("fade_out", dur)
 
 
-## Plays a named visual effect. Built-in effects: `shake`, `flash`, `fade_out`, `fade_in`.
+## Plays a named visual effect. Built-in effects: `shake`, `flash`, `fade_out`, `fade_in`, `clear`.
 func play_fx(fx_name: String, params: Dictionary = {}) -> void:
 	match fx_name:
 		"shake":
@@ -455,6 +455,12 @@ func play_fx(fx_name: String, params: Dictionary = {}) -> void:
 			play_transition("fade_out", float(params.get("dur", 0.3)))
 		"fade_in":
 			play_transition("fade_in", float(params.get("dur", 0.3)))
+		"clear":
+			var target: String = str(params.get("target", ""))
+			if target == "" or target == "fade_out":
+				if _transition_tween != null and _transition_tween.is_valid():
+					_transition_tween.kill()
+				_fade.color.a = 0.0
 		_:
 			VNLog.info("VNStageView: no built-in effect for '%s' (emitted fx_played)" % fx_name)
 	fx_played.emit(fx_name, params)
@@ -466,6 +472,9 @@ func play_movie(id: String, loop: bool = false, _skippable: bool = true) -> void
 	_movie.stop()
 	_movie.visible = false
 	_movie_placeholder.visible = false
+	if id == "":
+		_emit_movie_stopped()
+		return
 	var stream: VideoStream = null
 	if _ctx != null:
 		stream = _ctx.assets.movie("movie/" + id)
@@ -475,7 +484,10 @@ func play_movie(id: String, loop: bool = false, _skippable: bool = true) -> void
 		if is_inside_tree():
 			var tw: Tween = create_tween()
 			tw.tween_interval(0.8)
-			tw.tween_callback(func(): _movie_placeholder.visible = false)
+			tw.tween_callback(func():
+				_movie_placeholder.visible = false
+				_emit_movie_stopped()
+			)
 			_track(tw)
 		return
 	_movie.stream = stream
@@ -484,8 +496,24 @@ func play_movie(id: String, loop: bool = false, _skippable: bool = true) -> void
 	_movie.play()
 
 
+## Stops any active movie or placeholder and notifies the runtime.
+func stop_movie() -> void:
+	var was_active: bool = _movie.is_playing() or _movie.visible or _movie_placeholder.visible
+	_movie.stop()
+	_movie.visible = false
+	_movie_placeholder.visible = false
+	if was_active:
+		_emit_movie_stopped()
+
+
 func _on_movie_finished() -> void:
 	_movie.visible = false
+	_emit_movie_stopped()
+
+
+func _emit_movie_stopped() -> void:
+	if _ctx != null and _ctx.bus != null:
+		_ctx.bus.movie_stopped.emit()
 
 
 ## Rebuilds the whole stage instantly from a saved stage snapshot.
@@ -526,11 +554,22 @@ func rebuild(stage: Dictionary) -> void:
 	_movie_placeholder.visible = false
 	var movie_id: String = str(stage.get("movie", ""))
 	if movie_id != "":
-		play_movie(movie_id, false, true)
-	# Reset overlays and world offset.
+		play_movie(movie_id, bool(stage.get("movie_loop", false)), true)
+	# Reset overlays and world offset, then re-apply any persistent FX snapshot.
 	_fade.color.a = 0.0
 	_flash.color.a = 0.0
 	_world.position = Vector2.ZERO
+	var fx: Variant = stage.get("fx", {})
+	if fx is Dictionary:
+		var fx_dict: Dictionary = fx as Dictionary
+		if fx_dict.has("fade_out"):
+			_fade.color.a = 1.0
+		for fx_key in fx_dict:
+			var name_str: String = str(fx_key)
+			if name_str == "fade_out":
+				continue
+			var params: Dictionary = fx_dict[fx_key] if fx_dict[fx_key] is Dictionary else {}
+			play_fx(name_str, params)
 	_relayout_chars()
 
 

@@ -22,12 +22,7 @@ func _on_bound() -> void:
 	ctx.bus.locale_changed.connect(_on_locale_changed)
 	_refresh_texts()
 	_rebuild()
-
-
-func _process(_delta: float) -> void:
-	# Keep focus on the first available control for keyboard/gamepad users.
-	if _viewer == null and is_inside_tree() and get_viewport().gui_get_focus_owner() == null and _back_button != null:
-		_back_button.grab_focus()
+	_focus_default()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -40,6 +35,19 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and _viewer != null:
 		_close_viewer()
 		get_viewport().set_input_as_handled()
+	elif (
+		_viewer == null
+		and (event.is_action_pressed("ui_up") or event.is_action_pressed("ui_down")
+		or event.is_action_pressed("ui_left") or event.is_action_pressed("ui_right"))
+		and is_inside_tree() and get_viewport().gui_get_focus_owner() == null
+	):
+		_focus_default()
+		get_viewport().set_input_as_handled()
+
+
+func _focus_default() -> void:
+	if _viewer == null and is_inside_tree() and _back_button != null and _back_button.is_visible_in_tree():
+		_back_button.grab_focus.call_deferred()
 
 
 func _on_locale_changed(_locale: String) -> void:
@@ -188,6 +196,7 @@ func _close_viewer() -> void:
 	if _viewer != null:
 		_viewer.queue_free()
 		_viewer = null
+		_focus_default()
 
 
 func _toggle_preview(id: String) -> void:

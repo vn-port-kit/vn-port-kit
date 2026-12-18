@@ -147,6 +147,11 @@ func build_meta() -> Dictionary:
 		var line: VNSayLine = ctx.runtime.build_say_line(ins)
 		meta["preview"] = line.plain
 		meta["speaker_name"] = line.speaker_name
+		meta["preview_text_id"] = line.text_id
+		meta["preview_speaker_id"] = line.speaker_id
+		var preview_vars: Dictionary = ctx.flag_variables_for(ctx.loc.text(line.text_id))
+		if not preview_vars.is_empty():
+			meta["preview_vars"] = preview_vars
 	return meta
 
 

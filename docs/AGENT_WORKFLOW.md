@@ -142,10 +142,10 @@ After the reviewed workflow passes, record only comparisons actually performed. 
 | `VERIFIED_BY_TYPE` | A direct or automated representative in the same declared variant. No chains, cycles or inference from unresolved groups. Explain the grouping and sample boundaries in the notes. |
 | `APPROXIMATED`, `UNVERIFIED`, `UNSUPPORTED` | Record a specific `reason`. All three block completion. Missing or stale proof defaults to `UNVERIFIED`. |
 
-For each direct comparison supply a JSON report and a separate actual capture. An empty input list is appropriate for automatic startup. Example for `build/port/title-comparison.json`
+For each direct comparison supply a JSON report and a separate actual capture. An empty input list is appropriate for automatic startup. You can measure PNG pixel metrics objectively with `uv run --project tools vnkit compare-images <ref.png> <actual.png> --json` (optional `--diff-out`). When both `reference` and `actual` are PNG files, `vnkit port --record` automatically checks matching dimensions (unless `allow_resize: true`) and enforces optional `max_mae` / `max_diff_ratio` / `pixel_tolerance` bounds. Example for `build/port/title-comparison.json`
 
 ```json
-{"unit":"title","platform":"macos","locale":"ja","checkpoint":"startup","inputs":[],"reference":"build/port/screenshots/title.png","actual":"build/port/export-title.png","differences":[],"result":"PASS"}
+{"unit":"title","platform":"macos","locale":"ja","checkpoint":"startup","inputs":[],"reference":"build/port/screenshots/title.png","actual":"build/port/export-title.png","max_mae":4.0,"differences":[],"result":"PASS"}
 ```
 
 Keep mismatches open until fixed. For each requested platform run the exact artifact natively in isolation. Record the actual OS, locale, isolation and outcome in a report, and preserve a separate execution log. Use the digest in `evidence.artifacts`. Example of the report and a separate registration batch
@@ -160,7 +160,7 @@ Keep mismatches open until fixed. For each requested platform run the exact arti
 
 Register only observed runs. A changed artifact needs a new run. The CLI can verify digests and report fields. The agent remains responsible for establishing isolation, checking output and reviewing the captures.
 
-The CLI stores fingerprints in `records.json` and the run receipt in `run.json`. It refreshes `verification_coverage.json` and `unresolved_issues.json` on inspection, recording and successful workflow runs. Reuse a current original reference when only the port changed. Recompare if the reference, comparison, declared implementation dependencies, mapping, project or title settings, export presets or mapped case expectations change. Add other relevant inputs to `depends`. Unrelated test edits require a rebuild but preserve direct comparisons. Rebuild after project changes. Re-run checks after environment or toolchain changes and review affected evidence. Never resubmit stale batches to refresh hashes without doing the work.
+The CLI stores fingerprints in `records.json` and the run receipt in `run.json`, resolving export artifact paths dynamically from `export_presets.cfg`. It refreshes `verification_coverage.json` and `unresolved_issues.json` on inspection, recording and successful workflow runs. Reuse a current original reference when only the port changed. Recompare if the reference, comparison, declared implementation dependencies, mapping, project or title settings, export presets or mapped case expectations change. Add other relevant inputs to `depends`. Unrelated edits under `tests/` or `tools/tests/` do not invalidate the build receipt. Rebuild after project changes. Re-run checks after environment or toolchain changes and review affected evidence. Never resubmit stale batches to refresh hashes without doing the work.
 
 ## Iteration and release
 

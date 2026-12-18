@@ -106,8 +106,9 @@ addons/vnkit/
   ui_default/        theme, components, screens, app root
   devtools/          VNDebugOverlay, VNTraceRecorder
 tools/
-  vnkit/             audit, ir, texttable, xp3, cli
+  vnkit/             audit, ir, imagediff, texttable, xp3, cli
   tests/             Python tests for the contract tooling
+examples/            minimal Mode A/B converter, plugin & UI override reference (excluded from exports)
 tests/               headless GDScript test suite (runtime, UI contracts)
 docs/                DESIGN.md, PORTING_GUIDE.md, IR_SPEC.md, ADAPTERS.md, UI_CONTRACTS.md
 scripts/             verify.sh, export.sh
@@ -133,10 +134,10 @@ Local starter and fixture checks are described in
 [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 - `godot --headless --path . -- --smoke` → **OK** (plays the starter title)
-- `godot --headless --path . --script res://tests/run_tests.gd` → **116 tests,
-  116 passed** (core, audio, UI components, registry/contracts)
-- `uv run --project tools pytest -q` → **102 passed** (IR/condition parity, XP3,
-  text tables, CLI, audit)
+- `godot --headless --path . --script res://tests/run_tests.gd` → **123 tests,
+  123 passed** (core, audio, UI components, registry/contracts)
+- `uv run --project tools pytest -q` → **110 passed** (IR/condition parity, XP3,
+  PNG diff, text tables, CLI, audit, reference converter)
 - `uv run --project tools vnkit audit --root . --config res://game/title.tres`
   → `audit ok`
 - Exports: macOS universal `.zip` (x86_64 + arm64, ad-hoc signed) and Windows

@@ -3,11 +3,15 @@ extends Control
 ## Full-screen backlog overlay listing recent dialogue lines.
 ##
 ## Self-subscribing overlay component: call [method setup], then [method open] /
-## [method close]. Lines are stored in [VNGameState.backlog] as text ids, so the
-## backlog is localised on display and follows language switches.
+## [method close]. Lines are stored in [VNGameState.backlog] as text ids plus
+## optional voice id and flag-variable snapshots, so the backlog follows
+## language switches without retroactively mutating past flag values, renders
+## ruby/formatting through [VNTextLabel] and lets players replay voice lines.
 
 ## Emitted when the player closes the backlog.
 signal closed
+## Emitted when the player clicks a line's voice replay button.
+signal voice_replay_requested(voice_id: String)
 
 var _ctx: VNContext = null
 var _title: Label = null
@@ -62,29 +66,68 @@ func refresh() -> void:
 	var entries: Array = _ctx.state.backlog
 	_empty.visible = entries.is_empty()
 	for entry in entries:
-		_add_entry(str(entry.get("speaker", "")), str(entry.get("text", "")))
+		var speaker_id: String = str(entry.get("speaker", ""))
+		var text_id: String = str(entry.get("text", ""))
+		var voice_id: String = str(entry.get("voice", ""))
+		var vars_snapshot: Dictionary = entry.get("vars", {}) if entry.get("vars") is Dictionary else {}
+		_add_entry(speaker_id, text_id, voice_id, vars_snapshot)
 
 
-func _add_entry(speaker_id: String, text_id: String) -> void:
+func _add_entry(speaker_id: String, text_id: String, voice_id: String = "", vars_snapshot: Dictionary = {}) -> void:
 	var row := VBoxContainer.new()
-	row.add_theme_constant_override("separation", 2)
+	row.add_theme_constant_override("separation", 4)
 	var speaker_name: String = _ctx.loc.speaker_name(speaker_id) if speaker_id != "" else ""
-	if speaker_name != "":
-		var who := Label.new()
-		who.text = speaker_name
-		who.add_theme_font_size_override("font_size", 19)
-		who.add_theme_color_override("font_color", _ctx.loc.speaker_color(speaker_id).lightened(0.2))
-		row.add_child(who)
-	var body := Label.new()
-	body.text = VNText.plain_text(VNText.resolve(_ctx.loc.text(text_id), _ctx.variables()))
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_theme_font_size_override("font_size", 22)
-	body.add_theme_color_override("font_color", VNTheme.TEXT if speaker_name != "" else Color(0.86, 0.84, 0.96))
-	row.add_child(body)
+	if speaker_name != "" or voice_id != "":
+		var header := HBoxContainer.new()
+		header.add_theme_constant_override("separation", 10)
+		if speaker_name != "":
+			var who := Label.new()
+			who.name = "Speaker"
+			who.text = speaker_name
+			who.add_theme_font_size_override("font_size", 19)
+			who.add_theme_color_override("font_color", _ctx.loc.speaker_color(speaker_id).lightened(0.2))
+			header.add_child(who)
+		var spacer := Control.new()
+		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		header.add_child(spacer)
+		if voice_id != "":
+			var replay := Button.new()
+			replay.name = "VoiceButton"
+			replay.text = "▶ " + VNUiText.text(_ctx, "replay_voice", "Voice")
+			replay.focus_mode = Control.FOCUS_ALL
+			replay.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			VNTheme.make_chip(replay, 14)
+			replay.pressed.connect(_replay_voice.bind(voice_id))
+			header.add_child(replay)
+		row.add_child(header)
+
+	var resolved: String = VNText.resolve(_ctx.loc.text(text_id), _ctx.variables(vars_snapshot))
+	var body := VNTextLabel.new()
+	body.name = "Body"
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_font_size_override("normal_font_size", 22)
+	body.add_theme_color_override("default_color", VNTheme.TEXT if speaker_name != "" else Color(0.86, 0.84, 0.96))
+	body.set_bbcode(VNText.to_bbcode(resolved))
+	body.refresh_spacing()
+	body.set_visible_chars(-1)
+	var body_margin := MarginContainer.new()
+	body_margin.name = "BodyMargin"
+	body_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body_margin.add_theme_constant_override("margin_top", body.ruby_pad() if "[ruby=" in resolved else 0)
+	body_margin.add_child(body)
+	row.add_child(body_margin)
 	_list.add_child(row)
 	var sep := HSeparator.new()
 	sep.modulate.a = 0.25
 	_list.add_child(sep)
+
+
+func _replay_voice(voice_id: String) -> void:
+	if voice_id == "":
+		return
+	if _ctx != null and _ctx.audio != null:
+		_ctx.audio.play_voice(voice_id)
+	voice_replay_requested.emit(voice_id)
 
 
 func _scroll_to_bottom() -> void:

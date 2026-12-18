@@ -3,8 +3,10 @@
 Supported: XP3 v1/v2 layout, uncompressed and zlib-compressed indexes, raw and
 zlib-compressed file segments, multi-segment files. Encrypted archives (per-title
 crypt schemes) are detected and reported with a clear error instead of returning
-garbage. The writer produces deterministic archives (files sorted by path, fixed
-zlib level) so round-trip tests and diffs are stable.
+garbage. Reading and extraction stream entry-by-entry via file seeks so multi-GB
+archives do not need to be loaded into memory at once. The writer produces
+deterministic archives (files sorted by path, fixed zlib level) so round-trip
+tests and diffs are stable.
 
 Format reference: GARbro `ArcFormats/KiriKiri/ArcXP3.cs` (XP3 header magic, footer
 index offset at byte 0x0b, index header byte 0 = raw / 1 = zlib).
@@ -12,11 +14,12 @@ index offset at byte 0x0b, index header byte 0 = raw / 1 = zlib).
 
 from __future__ import annotations
 
+import os
 import struct
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Mapping
+from typing import BinaryIO, Iterator, Mapping
 
 XP3_MAGIC = b"XP3\r\n \n\x1a\x8bg\x01"
 
@@ -46,31 +49,48 @@ class XP3Entry:
     segments: list[tuple[bool, int, int, int]] = field(default_factory=list)
 
 
-def _read_index_bytes(data: bytes) -> bytes:
-    if len(data) < 19 or not data.startswith(XP3_MAGIC):
+def _read_exact(stream: BinaryIO, count: int, label: str) -> bytes:
+    if count < 0:
+        raise XP3Error(f"{label}: negative read length")
+    data = stream.read(count)
+    if len(data) != count:
+        raise XP3Error(f"{label} extends past end of file")
+    return data
+
+
+def _read_index_bytes(stream: BinaryIO, total_size: int) -> bytes:
+    stream.seek(0)
+    header = stream.read(19)
+    if len(header) < 19 or not header.startswith(XP3_MAGIC):
         raise XP3Error("not an XP3 archive (bad magic)")
-    dir_offset = struct.unpack_from("<q", data, 11)[0]
-    if dir_offset < 19 or dir_offset >= len(data):
+    dir_offset = struct.unpack_from("<q", header, 11)[0]
+    if dir_offset < 19 or dir_offset >= total_size:
         raise XP3Error(f"index offset out of range: {dir_offset}")
+    stream.seek(dir_offset)
+    kind_bytes = _read_exact(stream, 1, "index header")
+    kind = kind_bytes[0]
     # Version 2 archives may point at an indirect index header (0x80 marker).
-    if data[dir_offset] == 0x80:
-        dir_offset = struct.unpack_from("<q", data, dir_offset + 9)[0]
-        if dir_offset < 19 or dir_offset >= len(data):
+    if kind == 0x80:
+        if dir_offset + 17 > total_size:
+            raise XP3Error("indirect index header extends past end of file")
+        stream.seek(dir_offset + 9)
+        dir_offset = struct.unpack("<q", _read_exact(stream, 8, "indirect index offset"))[0]
+        if dir_offset < 19 or dir_offset >= total_size:
             raise XP3Error(f"indirect index offset out of range: {dir_offset}")
-    kind = data[dir_offset]
+        stream.seek(dir_offset)
+        kind = _read_exact(stream, 1, "index header")[0]
     if kind == 0:
-        size = struct.unpack_from("<q", data, dir_offset + 1)[0]
-        start = dir_offset + 9
-        if start + size > len(data):
+        size = struct.unpack("<q", _read_exact(stream, 8, "index size"))[0]
+        if size < 0 or dir_offset + 9 + size > total_size:
             raise XP3Error("index extends past end of file")
-        return data[start:start + size]
+        return _read_exact(stream, size, "index")
     if kind == 1:
-        packed_size, _unpacked_size = struct.unpack_from("<qq", data, dir_offset + 1)
-        start = dir_offset + 17
-        if start + packed_size > len(data):
+        packed_size, _unpacked_size = struct.unpack("<qq", _read_exact(stream, 16, "compressed index header"))
+        if packed_size < 0 or dir_offset + 17 + packed_size > total_size:
             raise XP3Error("compressed index extends past end of file")
+        packed = _read_exact(stream, packed_size, "compressed index")
         try:
-            return zlib.decompress(data[start:start + packed_size])
+            return zlib.decompress(packed)
         except zlib.error as exc:
             raise XP3Error(f"cannot decompress index: {exc}") from exc
     raise XP3Error(f"unknown index type byte: {kind}")
@@ -130,53 +150,77 @@ def _parse_index(index: bytes) -> list[XP3Entry]:
     return entries
 
 
+def _read_entry(stream: BinaryIO, total_size: int, entry: XP3Entry) -> bytes:
+    if entry.is_encrypted:
+        raise XP3Error(f"'{entry.name}' is encrypted; per-title crypt schemes are not supported")
+    chunks: list[bytes] = []
+    for compressed, offset, usize, psize in entry.segments:
+        need = psize if compressed else usize
+        if offset < 0 or offset > total_size or (need > 0 and offset + need > total_size):
+            raise XP3Error(f"segment offset out of range for '{entry.name}'")
+        if need == 0:
+            continue
+        stream.seek(offset)
+        stored = _read_exact(stream, need, f"segment for '{entry.name}'")
+        if compressed:
+            try:
+                chunks.append(zlib.decompress(stored))
+            except zlib.error as exc:
+                raise XP3Error(f"cannot decompress '{entry.name}': {exc}") from exc
+        else:
+            chunks.append(stored)
+    raw = b"".join(chunks)
+    if entry.adler32 and (zlib.adler32(raw) & 0xFFFFFFFF) != entry.adler32:
+        raise XP3Error(f"checksum mismatch for '{entry.name}'")
+    return raw
+
+
+def _safe_relative_parts(name: str) -> list[str]:
+    parts = [part for part in name.replace("\\", "/").split("/") if part not in ("", ".")]
+    if not parts or any(part == ".." for part in parts) or Path(name).is_absolute():
+        raise XP3Error(f"unsafe path in archive: {name}")
+    return parts
+
+
 def list_xp3(archive: str | Path) -> list[XP3Entry]:
-    """Returns the file entries of [archive] in index order."""
-    data = Path(archive).read_bytes()
-    return _parse_index(_read_index_bytes(data))
+    """Returns the file entries of [archive] in index order without reading payloads."""
+    path = Path(archive)
+    total_size = path.stat().st_size
+    with path.open("rb") as stream:
+        return _parse_index(_read_index_bytes(stream, total_size))
+
+
+def iter_xp3(archive: str | Path) -> Iterator[tuple[str, bytes]]:
+    """Yields `(name, raw_bytes)` for each entry in [archive], streaming via seeks."""
+    path = Path(archive)
+    total_size = path.stat().st_size
+    with path.open("rb") as stream:
+        entries = _parse_index(_read_index_bytes(stream, total_size))
+        for entry in entries:
+            yield entry.name, _read_entry(stream, total_size, entry)
 
 
 def read_xp3(archive: str | Path) -> dict[str, bytes]:
     """Reads every file in [archive] and returns `{name: bytes}`."""
-    archive = Path(archive)
-    data = archive.read_bytes()
-    entries = _parse_index(_read_index_bytes(data))
-    files: dict[str, bytes] = {}
-    for entry in entries:
-        if entry.is_encrypted:
-            raise XP3Error(f"'{entry.name}' is encrypted; per-title crypt schemes are not supported")
-        chunks: list[bytes] = []
-        for compressed, offset, usize, psize in entry.segments:
-            if offset < 0 or offset >= len(data):
-                raise XP3Error(f"segment offset out of range for '{entry.name}'")
-            if compressed:
-                stored = data[offset:offset + psize]
-                try:
-                    chunks.append(zlib.decompress(stored))
-                except zlib.error as exc:
-                    raise XP3Error(f"cannot decompress '{entry.name}': {exc}") from exc
-            else:
-                chunks.append(data[offset:offset + usize])
-        raw = b"".join(chunks)
-        if entry.adler32 and (zlib.adler32(raw) & 0xFFFFFFFF) != entry.adler32:
-            raise XP3Error(f"checksum mismatch for '{entry.name}'")
-        files[entry.name] = raw
-    return files
+    return dict(iter_xp3(archive))
 
 
 def extract_xp3(archive: str | Path, out_dir: str | Path) -> list[str]:
-    """Extracts all files of [archive] under [out_dir]. Returns extracted names."""
-    files = read_xp3(archive)
+    """Streams every file of [archive] under [out_dir]. Returns extracted names."""
+    path = Path(archive)
     out_root = Path(out_dir)
-    for name, raw in files.items():
-        # Guard against path traversal in hostile archives.
-        parts = [part for part in name.replace("\\", "/").split("/") if part not in ("", ".")]
-        if any(part == ".." for part in parts):
-            raise XP3Error(f"unsafe path in archive: {name}")
-        target = out_root.joinpath(*parts)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(raw)
-    return list(files.keys())
+    total_size = path.stat().st_size
+    extracted: list[str] = []
+    with path.open("rb") as stream:
+        entries = _parse_index(_read_index_bytes(stream, total_size))
+        # Validate every path before writing anything to disk.
+        planned = [(entry, out_root.joinpath(*_safe_relative_parts(entry.name))) for entry in entries]
+        for entry, target in planned:
+            raw = _read_entry(stream, total_size, entry)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+            extracted.append(entry.name)
+    return extracted
 
 
 def pack_xp3(files: Mapping[str, bytes], out_path: str | Path, compress: bool = True) -> None:
@@ -215,7 +259,9 @@ def pack_xp3(files: Mapping[str, bytes], out_path: str | Path, compress: bool = 
         index += struct.pack("<Iq", _FILE, len(body)) + body
     out += b"\x00" + struct.pack("<q", len(index)) + index
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
-    Path(out_path).write_bytes(bytes(out))
+    tmp = Path(out_path).with_suffix(Path(out_path).suffix + ".tmp")
+    tmp.write_bytes(bytes(out))
+    os.replace(tmp, out_path)
 
 
 def pack_directory(src_dir: str | Path, out_path: str | Path, compress: bool = True) -> int:

@@ -142,15 +142,52 @@ func test_textbox_wait_tags_pause_typing() -> void:
 	# While the timer runs, no new characters appear.
 	tb._process(0.1)
 	assert_eq(tb._text.visible_characters, 1)
-	# Once it expires, typing resumes and stops at the click-wait tag.
+	# Once it expires, typing resumes and stops at the click-wait tag with indicator visible.
 	tb._process(0.15)
 	assert_true(tb._wait_click)
+	assert_true(tb._indicator.visible, "click-wait shows the continue indicator")
 	assert_true(tb.is_typing(), "waiting for a click still counts as typing")
 	assert_false(tb.is_done())
+	# Clicking on [wc] resumes typing rather than skipping the rest of the line.
+	assert_true(tb.advance_or_complete())
+	assert_false(tb._wait_click)
+	assert_false(tb._indicator.visible)
+	assert_true(tb.is_typing())
+	assert_false(tb.is_done())
+	# Next process reveals the final character and finishes the line.
+	tb._process(0.05)
+	assert_true(tb.is_done())
+	assert_eq(tb._text.visible_characters, -1)
+
+
+func test_textbox_click_mid_typing_stops_at_next_click_wait() -> void:
+	_make_env()
+	env.write_text("ja", {"t_multi_wc": "一二[wc]三四[wc]五"})
+	env.write_script("main", [
+		{"op": "label", "name": "start"},
+		{"op": "say", "text": "t_multi_wc"},
+		{"op": "end"},
+	])
+	var tb := VNTextboxView.new()
+	tb.setup(env.ctx)
+	_mount(tb)
+	env.ctx.settings.set_value("text_speed", 10.0)
+	assert_true(env.ctx.runtime.start())
+	# Clicking while typing before the first [wc] fast-forwards to the first [wc] and pauses.
+	assert_true(tb.advance_or_complete())
+	assert_true(tb._wait_click)
+	assert_eq(tb._text.visible_characters, 2)
+	# Clicking on the first [wc] resumes typing; clicking again fast-forwards to the second [wc].
+	assert_true(tb.advance_or_complete())
+	assert_false(tb._wait_click)
+	assert_true(tb.advance_or_complete())
+	assert_true(tb._wait_click)
+	assert_eq(tb._text.visible_characters, 4)
+	# Clicking on the second [wc] resumes, then a final click finishes the line.
+	assert_true(tb.advance_or_complete())
 	assert_true(tb.advance_or_complete())
 	assert_true(tb.is_done())
-	assert_false(tb._wait_click)
-	assert_eq(tb._text.visible_characters, -1)
+	assert_false(tb.advance_or_complete())
 
 
 func test_textbox_locale_refresh_retranslates_visible_line() -> void:
@@ -185,8 +222,42 @@ func test_text_label_ruby_metrics_and_reveal() -> void:
 	assert_eq(label.visible_characters, -1)
 	assert_false(label.clip_contents, "ruby readings may extend above the label rect")
 	# _draw without recorded glyphs must be a harmless no-op.
-	VNRubyEffect.records.clear()
+	VNRubyEffect.clear_records(label.get_instance_id())
 	label._draw()
+
+
+func test_text_label_ruby_isolation_adjacent_and_wrapped_spans() -> void:
+	_make_env()
+	var label_a := VNTextLabel.new()
+	var label_b := VNTextLabel.new()
+	_mount(label_a)
+	_mount(label_b)
+	assert_ne(label_a._ruby_effect.owner_id, label_b._ruby_effect.owner_id)
+	# Two labels keep independent ruby glyph buffers.
+	VNRubyEffect.records_by_owner[label_a.get_instance_id()] = [{"start": 0, "rel": 0, "origin": Vector2(0, 20), "reading": "あ"}]
+	VNRubyEffect.records_by_owner[label_b.get_instance_id()] = [{"start": 0, "rel": 0, "origin": Vector2(0, 20), "reading": "い"}]
+	assert_eq(VNRubyEffect.consume_records(label_a.get_instance_id()).size(), 1)
+	assert_eq(VNRubyEffect.consume_records(label_b.get_instance_id()).size(), 1)
+
+	# Adjacent ruby spans with identical readings stay separate because `rel` resets to 0.
+	var adjacent_spans: Array[Dictionary] = VNTextLabel._build_ruby_spans([
+		{"start": 0, "rel": 0, "origin": Vector2(0, 24), "advance": 20.0, "reading": "とき"},
+		{"start": 1, "rel": 0, "origin": Vector2(20, 24), "advance": 20.0, "reading": "とき"},
+	], 24.0)
+	assert_eq(adjacent_spans.size(), 2)
+	assert_almost_eq(float(adjacent_spans[0]["x_max"]), 20.0)
+	assert_almost_eq(float(adjacent_spans[1]["x_min"]), 20.0)
+
+	# A single multi-glyph ruby span wrapped onto two lines emits only one reading over the widest segment.
+	var wrapped_spans: Array[Dictionary] = VNTextLabel._build_ruby_spans([
+		{"start": 0, "rel": 0, "origin": Vector2(100, 24), "advance": 12.0, "reading": "かんじ"},
+		{"start": 1, "rel": 1, "origin": Vector2(0, 56), "advance": 12.0, "reading": "かんじ"},
+		{"start": 2, "rel": 2, "origin": Vector2(12, 56), "advance": 12.0, "reading": "かんじ"},
+	], 24.0)
+	assert_eq(wrapped_spans.size(), 1)
+	assert_almost_eq(float(wrapped_spans[0]["y"]), 56.0)
+	assert_almost_eq(float(wrapped_spans[0]["x_min"]), 0.0)
+	assert_almost_eq(float(wrapped_spans[0]["x_max"]), 24.0)
 
 
 # --- Choices ---------------------------------------------------------------------
@@ -270,12 +341,13 @@ func test_stage_view_tracks_events_and_rebuilds() -> void:
 	assert_eq(fx_events[0][0], "shake")
 	assert_true(stage._movie_placeholder.visible, "missing movie shows a placeholder")
 
-	# Rebuild from a snapshot (used when loading a save).
+	# Rebuild from a snapshot (used when loading a save), including persistent fade_out.
 	stage.rebuild({
 		"bg": "bg_other",
 		"chars": {"mio": {"pose": "surprised", "pos": "left", "layer": 1, "flip": true}},
 		"cg": "",
 		"movie": "",
+		"fx": {"fade_out": {"dur": 0.3}},
 	})
 	assert_eq(stage.current_bg(), "bg_other")
 	assert_eq(stage.current_cg(), "")
@@ -284,6 +356,12 @@ func test_stage_view_tracks_events_and_rebuilds() -> void:
 	assert_eq(entry.get("pose"), "surprised")
 	assert_true((entry.get("node") as TextureRect) != null or (entry.get("node") as Control) != null)
 	assert_false(stage._movie_placeholder.visible)
+	assert_almost_eq(stage._fade.color.a, 1.0)
+	# Stopping a movie clears stage["movie"] via movie_stopped.
+	env.ctx.state.stage["movie"] = "opening"
+	stage._movie_placeholder.visible = true
+	stage.stop_movie()
+	assert_eq(env.ctx.state.stage.get("movie"), "")
 
 	# Finishing the line runs the trailing stage instructions.
 	assert_true(env.ctx.runtime.send_intent(&"advance"))
@@ -350,12 +428,23 @@ func test_stage_view_crossfade_cleanup_and_placeholder_upgrade() -> void:
 
 func test_backlog_view_lists_localised_entries() -> void:
 	_make_env()
-	env.write_script("main", _simple_script())
+	env.write_text("ja", {"t_coins": "所持金:[var=coins]G ([name])"})
+	env.write_text("ko", {"t_coins": "소지금:[var=coins]G ([name])"})
+	env.write_script("main", [
+		{"op": "label", "name": "start"},
+		{"op": "set", "var": "coins", "operator": "=", "value": 10},
+		{"op": "say", "speaker": "mio", "text": "t_coins", "voice": "v_001"},
+		{"op": "set", "var": "coins", "operator": "=", "value": 99},
+		{"op": "say", "text": "t_bye"},
+		{"op": "end"},
+	])
 	var backlog := VNBacklogView.new()
 	backlog.setup(env.ctx)
 	_mount(backlog)
 	var closed_count: Array = []
+	var replayed: Array = []
 	backlog.closed.connect(func(): closed_count.append(true))
+	backlog.voice_replay_requested.connect(func(vid: String): replayed.append(vid))
 	backlog.open()
 	assert_true(backlog.visible)
 	assert_true(backlog._empty.visible, "empty backlog shows the placeholder text")
@@ -365,18 +454,25 @@ func test_backlog_view_lists_localised_entries() -> void:
 
 	env.ctx.settings.set_value("text_speed", 0.0)
 	assert_true(env.ctx.runtime.start())
-	assert_true(env.ctx.runtime.send_intent(&"advance"))  # second line shown, first read
+	assert_true(env.ctx.runtime.send_intent(&"advance"))  # coins becomes 99, second line shown
 	backlog.open()
 	assert_false(backlog._empty.visible)
 	# Two entries, each followed by a separator.
 	assert_eq(backlog._list.get_child_count(), 4)
 	var first_row: VBoxContainer = backlog._list.get_child(0) as VBoxContainer
-	assert_eq((first_row.get_child(0) as Label).text, "ミオ")
-	assert_eq((first_row.get_child(1) as Label).text, "こんにちは、はる！")
+	var first_header: HBoxContainer = first_row.get_child(0) as HBoxContainer
+	assert_eq((first_header.get_node("Speaker") as Label).text, "ミオ")
+	var voice_btn: Button = first_header.get_node("VoiceButton") as Button
+	assert_not_null(voice_btn)
+	voice_btn.pressed.emit()
+	assert_eq(replayed, ["v_001"])
+	var first_body: VNTextLabel = first_row.get_node("BodyMargin/Body") as VNTextLabel
+	assert_eq(first_body.get_parsed_text(), "所持金:10G (はる)", "past flag value stays frozen at 10")
+	# Switching locale translates the line and __var.name while still preserving frozen coins=10.
 	env.ctx.settings.set_value("locale", "ko")
 	var row_after: VBoxContainer = backlog._list.get_child(0) as VBoxContainer
-	assert_eq((row_after.get_child(0) as Label).text, "미오")
-	assert_eq((row_after.get_child(1) as Label).text, "안녕, 하루!")
+	assert_eq((row_after.get_child(0).get_node("Speaker") as Label).text, "미오")
+	assert_eq((row_after.get_node("BodyMargin/Body") as VNTextLabel).get_parsed_text(), "소지금:10G (하루)")
 	backlog.close()
 	assert_eq(closed_count.size(), 2)
 
@@ -499,8 +595,50 @@ func test_save_load_view_saves_then_loads() -> void:
 	env.ctx.settings.set_value("locale", "ko")
 	view.open("load")
 	assert_eq(view._title.text, "불러오기")
+	# Save card preview dynamically switches to Korean instead of keeping saved Japanese text.
+	var meta_ko: Dictionary = env.ctx.save.slot_info(1)["meta"]
+	assert_eq(view._resolve_preview_text(meta_ko), "미오「안녕, 하루!」")
 	view.close()
 	assert_eq(closed.size(), 2)
+
+
+func test_save_load_view_protects_incompatible_saves() -> void:
+	_make_env()
+	env.write_script("main", _simple_script())
+	env.ctx.flow.autosave_enabled = false
+	env.ctx.flow.start()
+	assert_true(env.ctx.flow.new_game())
+	assert_true(env.ctx.flow.save_slot(1))
+
+	# Bump game version so slot 1 becomes incompatible.
+	env.config.version = "2.0.0"
+	env.build_context()
+	env.ctx.flow.autosave_enabled = false
+	env.ctx.flow.start()
+	assert_true(env.ctx.flow.new_game())
+	var view := VNSaveLoadView.new()
+	view.setup(env.ctx)
+	_mount(view)
+	var saved: Array = []
+	view.slot_saved.connect(func(slot: int): saved.append(slot))
+	view.open("save")
+	var info: Dictionary = env.ctx.save.slot_info(1)
+	assert_eq(info.get("status"), "incompatible")
+	assert_has(view._unusable_label(info), "非互換セーブ")
+	assert_has(view._unusable_label(info), "v1.0.0")
+	# Clicking an incompatible slot in save mode asks for confirmation instead of overwriting immediately.
+	view._on_slot_pressed(1)
+	assert_true(saved.is_empty(), "must not overwrite incompatible save without confirmation")
+	assert_not_null(view._confirm)
+	assert_true(view._confirm.visible)
+	view._confirm._cancel()
+	assert_true(saved.is_empty())
+	assert_eq(env.ctx.save.slot_info(1).get("status"), "incompatible")
+	# Confirming overwrites with the new version.
+	view._on_slot_pressed(1)
+	view._confirm._confirm()
+	assert_eq(saved, [1])
+	assert_eq(env.ctx.save.slot_info(1).get("status"), "valid")
 
 
 # --- Settings overlay ----------------------------------------------------------------

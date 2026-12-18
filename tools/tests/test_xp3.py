@@ -206,6 +206,17 @@ def test_corrupt_archives_raise_clear_errors(tmp_path):
 
 def test_unsafe_paths_are_rejected(tmp_path):
     archive = tmp_path / "evil.xp3"
-    xp3.pack_xp3({"../evil.txt": b"x"}, archive)
+    xp3.pack_xp3({"safe.txt": b"ok", "../evil.txt": b"x"}, archive)
+    out = tmp_path / "out"
     with pytest.raises(xp3.XP3Error, match="unsafe path"):
-        xp3.extract_xp3(archive, tmp_path / "out")
+        xp3.extract_xp3(archive, out)
+    # Path validation runs before writing any entry.
+    assert not (out / "safe.txt").exists()
+
+
+def test_iter_xp3_streams_entries(tmp_path):
+    files = _sample_files()
+    archive = tmp_path / "stream.xp3"
+    xp3.pack_xp3(files, archive)
+    streamed = list(xp3.iter_xp3(archive))
+    assert dict(streamed) == files

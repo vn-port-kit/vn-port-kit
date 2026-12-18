@@ -60,7 +60,9 @@ Also update the title-specific project settings:
 - `project.godot`: `config/name`, `config/custom_user_dir_name` (each port needs
   its own user dir so saves/profiles do not collide), window viewport/stretch.
 - `export_presets.cfg`: bundle identifier, product name, output paths, icons.
-- `scripts/export.sh`: output artifact names if you change preset paths.
+  `scripts/export.sh` and `vnkit port` read target output paths directly from `export_presets.cfg`.
+  (Note: `game/checks.json` is kept in default exports so packaged `--smoke` checks run; remove it
+  from a separate public distribution preset if you do not want test expectations in retail packages.)
 
 ## 3. Inspect the original and write a converter
 

@@ -164,3 +164,19 @@ func test_read_marks_are_batched_then_flushed() -> void:
 	assert_false(FileAccess.file_exists(path))
 	profile.tick(2.1)
 	assert_eq(VNStorage.read_json(path)["read"], ["a", "b"])
+
+
+func test_profile_persistent_flags_roundtrip() -> void:
+	var profile := env.ctx.profile
+	assert_false(profile.has_flag("true_end"))
+	assert_eq(profile.get_flag("true_end", false), false)
+	profile.set_flag("true_end", true)
+	profile.set_flag("clears", 2)
+	assert_true(profile.has_flag("true_end"))
+	env.build_context()
+	assert_eq(env.ctx.profile.get_flag("true_end"), true)
+	assert_eq(int(env.ctx.profile.get_flag("clears")), 2)
+	assert_true(env.ctx.profile.erase_flag("true_end"))
+	assert_false(env.ctx.profile.has_flag("true_end"))
+	env.ctx.profile.reset_all()
+	assert_false(env.ctx.profile.has_flag("clears"))

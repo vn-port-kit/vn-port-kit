@@ -116,8 +116,9 @@ remains readable. Tests and gameplay use separate storage roots.
   instruction indices (`pc`, `call_stack`, `wait.pc`), so editing released
   scripts can invalidate old saves.
 - **Profile** (`profile.json`, separate from slots): settings, read-text DB,
-  gallery unlocks. `cg_show` and `bgm` unlock entries automatically; skip-read
-  mode uses the read DB (keyed by text id, so keep ids stable).
+  gallery unlocks and persistent `sf.*` system flags shared across playthroughs.
+  `cg_show` and `bgm` unlock entries automatically; skip-read mode uses the read
+  DB (keyed by text id, so keep ids stable).
 - **Flow** (`VNFlow`): base screens `title`, `adv`, `gallery`; `new_game()` and
   `load_slot()` create the ADV screen **before** starting/restoring so the fresh
   components receive every event; autosave on chapter changes and choice
@@ -205,5 +206,6 @@ Python 3.11+, standard library at runtime:
 - RNG state is saved but IR has no random opcode; randomness belongs in plugins.
 - Plugin-internal state is not part of the save schema; plugins must complete
   before saves or persist their own state.
-- Save thumbnails are captured continuously by the default ADV screen; custom
-  ADV screens should install `VNFlow.thumbnail_provider` themselves.
+- Save thumbnails are captured on demand by the default ADV screen (before an
+  overlay opens or right before autosave, avoiding periodic GPU readbacks);
+  custom ADV screens should install `VNFlow.thumbnail_provider` themselves.

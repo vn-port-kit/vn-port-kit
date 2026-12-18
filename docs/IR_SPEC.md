@@ -72,7 +72,7 @@ Durations are seconds (adapters convert from milliseconds).
 | `call` | `target` | – | Pushes the return address and jumps to `target`. |
 | `ret` | – | – | Pops the return address. With an empty stack the script finishes. |
 | `if` | `cond`, `target` | – | Jumps to `target` when `cond` evaluates truthy. |
-| `set` | `var`, `operator`, `value` | – | Mutates `state.flags[var]`. `=`: assign; `+=`: numeric add or string concatenation; `-=`: numeric subtract. `value` may be int, float, string or bool. |
+| `set` | `var`, `operator`, `value` | – | Mutates `state.flags[var]`, or persistent `profile.flags[key]` when `var` starts with `sf.`. `=`: assign; `+=`: numeric add or string concatenation; `-=`: numeric subtract. `value` may be int, float, string or bool. |
 | `choice` | `options` | `prompt` | Waits for a choice (see below). |
 | `wait` | `sec` | – | Waits `sec` seconds (`WAIT_TIMER`); advanced by `VNRuntime.tick(delta)`. `sec <= 0` continues immediately. |
 | `chapter` | `text` | – | Sets `state.chapter` to the text id and emits `chapter_changed(text_id, plain_title)`. The flow autosaves on this event. |
@@ -107,7 +107,7 @@ Durations are seconds (adapters convert from milliseconds).
 - The handler receives `args` and must call `ctx.runtime.complete_plugin(result)`
   (synchronously or later, e.g. after awaiting UI). A missing handler logs a
   warning and completes with `null` so scripts never hang.
-- If `var` is set and `result` is not `null`, `state.flags[var] = result`.
+- If `var` is set and `result` is not `null`, `apply_set(var, "=", result)` stores it in `state.flags` (or persistent `profile.flags` for `sf.*`).
 - `plugin_completed(id, result)` is emitted afterwards.
 - Headless runs must drive the same plugin rules with deterministic inputs. A constant fallback cannot establish the outcome.
 
@@ -131,9 +131,9 @@ in the active locale (see [§4](#4-text-tables-and-markup)).
 | `char_hide_all` | – | – | clears characters; `chars_hidden_all()` |
 | `cg_show` | `id` | `trans="fade"`, `dur=0.4` | `stage.cg = id`; unlocks `cg/<id>` in the gallery; `cg_shown(id, trans, dur)` |
 | `cg_hide` | – | `trans="fade"`, `dur=0.3` | `stage.cg = ""`; `cg_hidden(trans, dur)` |
-| `fx` | `name` | `params={}` | `stage.fx[name] = params`; `fx_requested(name, params)`. Built-in default UI effects: `shake`, `flash`, `fade_out`, `fade_in`. |
-| `transition` | `kind` | `dur=0.3` | `transition_requested(kind, dur)`. Default UI kinds: `fade_out`, `fade_in`, `flash`, `cut`. |
-| `movie` | `id` | `loop=false`, `skippable=true` | `stage.movie = id`; `movie_requested(id, loop, skippable)`. Non-blocking; missing movies show a placeholder. |
+| `fx` | `name` | `params={}` | Transient one-shots (`shake`, `flash`, unless `params.persist=true`) emit `fx_requested` without persisting in `stage.fx`; `fade_out` and persistent custom effects are stored in `stage.fx`; `fade_in` clears `fade_out`; `clear` clears `stage.fx` (or `params.target`). |
+| `transition` | `kind` | `dur=0.3` | `transition_requested(kind, dur)`. Default UI kinds: `fade_out`, `fade_in`, `flash`, `cut`. `fade_out` records persistent fade state in `stage.fx`; `fade_in`/`cut` clear it. |
+| `movie` | `id` | `loop=false`, `skippable=true` | `stage.movie = id` (and `stage.movie_loop = true` when looping); `movie_requested(id, loop, skippable)`. Non-blocking; cleared automatically when presentation emits `movie_stopped`. |
 
 ### Audio
 
@@ -159,7 +159,8 @@ compare := primary ( ("==" | "!=" | ">=" | "<=" | ">" | "<") primary )?
 primary := "(" expr ")" | number | string | "true" | "false" | identifier
 ```
 
-- Identifiers read `state.flags`; missing flags evaluate to `false`.
+- Identifiers read `state.flags` (and `profile.flags` for `sf.<key>` persistent system flags); missing flags evaluate to `false`.
+- Identifiers must start with an ASCII letter or `_` (matching both `VNCondition` and `vnkit validate-ir`).
 - Numbers: integers and floats, negative literals allowed.
 - Strings: single or double quotes with `\n`, `\t`, `\x` escapes.
 - Truthiness: `false`, `0`, `0.0`, `""`, `null` are false; everything else true.
@@ -196,7 +197,7 @@ Reserved key conventions:
 | `[wc]` | Pause the typewriter until the player clicks |
 | `[ruby=かんじ]漢字[/ruby]` | Ruby (furigana). Rendered by `VNTextLabel`/`VNRubyEffect` as `[vrruby reading=かんじ]…[/vrruby]` in Godot BBCode. Readings must not contain `]` or spaces (sanitised to full-width). |
 | `[b]…[/b]`, `[i]…[/i]`, `[color=#ffcc00]…[/color]` | Formatting passed through to Godot BBCode |
-| `[name]`, `[var=key]` | Variable interpolation, resolved by `VNText.resolve` from `VNContext.variables()` (flags > `__var.<key>` > config defaults). Inserted values are escaped so brackets cannot inject markup. |
+| `[name]`, `[var=key]` | Variable interpolation, resolved by `VNText.resolve` from `VNContext.variables()` (session flags > persistent `sf.*` flags > `__var.<key>` > config defaults). Whole-number JSON floats render without `.0`. Inserted values are escaped so brackets cannot inject markup. |
 | `\[`, `\]` | Literal brackets |
 | `[lb]`, `[rb]` | Literal brackets in already-escaped form (passed through) |
 | anything else in brackets | Shown literally |
@@ -226,7 +227,7 @@ Reserved key conventions:
   "stage": {"bg": "bg_room", "chars": {"mio": {"pose": "smile", "pos": "center", "layer": 1, "flip": false}}, "cg": "", "movie": "", "fx": {}},
   "audio": {"bgm": "bgm_theme", "bgm_loop": true, "bgm_vol": 1.0},
   "chapter": "ch_01",
-  "backlog": [{"speaker": "mio", "text": "t_0001"}],
+  "backlog": [{"speaker": "mio", "text": "t_0001", "voice": "v_001", "vars": {"coins": "10"}}],
   "playtime": 42.5,
   "wait": {"kind": "input", "pc": 11, "remaining": 0.0}
 }
@@ -246,8 +247,12 @@ Reserved key conventions:
   Explicitly different versions and future save schemas are ignored by the
   slot service. Preserve an older file for migration before overwriting it.
 - JSON numbers are stored as floats; condition evaluation treats `2 == 2.0`.
-- Read-text history, gallery unlocks and settings live in the **profile**
+- Read-text history, gallery unlocks, persistent `sf.*` system flags and settings live in the **profile**
   (`<user_dir>/profile.json`), not in save slots.
+- Save metadata stores `chapter`, `preview_text_id`, `preview_speaker_id` and
+  optional `preview_vars` alongside static `chapter_title`/`preview`/`speaker_name`
+  fallbacks so save cards re-localise on language switches. `VNSaveService.slot_info()`
+  reports `status` (`"empty"`, `"valid"`, `"incompatible"`, `"corrupt"`) and `saved_version`.
 
 ## 6. Versioning
 

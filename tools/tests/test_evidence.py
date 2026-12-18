@@ -280,3 +280,49 @@ def test_one_case_cannot_prove_multiple_whole_case_claims(project):
     record(project)
     result = batch(project, units={"b": {"status": "VERIFIED_AUTOMATED", "case": "buy"}})
     assert result["evidence"]["examples_pending"] == ["a", "b", "c"]
+
+
+def test_custom_export_paths_from_export_presets_and_png_metrics(project):
+    from vnkit.imagediff import write_png_rgba
+
+    (project / "export_presets.cfg").write_text(
+        '[preset.0]\nname="macOS"\nexport_path="build/macos/MyTitle.zip"\n'
+        '[preset.1]\nname="Windows Desktop"\nexport_path="build/windows/MyTitle.exe"\n'
+    )
+    (project / "scripts/export.sh").write_text(
+        "mkdir -p build/macos build/windows\necho mac >build/macos/MyTitle.zip\necho win >build/windows/MyTitle.exe"
+    )
+    # Write real 2x2 PNGs to exercise mechanical PNG verification in proof.comparison().
+    ref_px = bytes([20, 40, 60, 255] * 4)
+    near_px = bytes([21, 40, 60, 255] * 4)
+    far_px = bytes([200, 10, 10, 255] * 4)
+    write_png_rgba(project / "build/port/title.png", 2, 2, ref_px)
+    write_png_rgba(project / "build/port/output.png", 2, 2, near_px)
+    (project / "build/port/comparison.json").write_text(json.dumps({
+        "unit": "title", "checkpoint": "boot", "locale": "ja", "platform": "macos", "inputs": [],
+        "reference": "build/port/title.png", "actual": "build/port/output.png",
+        "max_mae": 2.0, "result": "PASS", "differences": [],
+    }))
+    record(project)
+    assert main(["audit", "--root", str(project), "--fidelity", "--json"]) == 0
+
+    # Editing an unrelated test file must not invalidate the build receipt.
+    (project / "tests").mkdir(exist_ok=True)
+    (project / "tests/test_extra.gd").write_text("# unrelated test edit\n")
+    assert workflow(project)["evidence"]["complete"]
+
+    # Substantially different PNG fails mechanical max_mae check.
+    write_png_rgba(project / "build/port/output.png", 2, 2, far_px)
+    res = batch(project, units={"title": {
+        "status": "VERIFIED_DIRECT", "reference": "title",
+        "comparison": "build/port/comparison.json", "depends": ["game/title.tscn"],
+    }})
+    assert not res["ok"] and "MAE" in str(res["errors"])
+
+    # Mismatched PNG dimensions also fail mechanical comparison check.
+    write_png_rgba(project / "build/port/output.png", 3, 2, bytes([20, 40, 60, 255] * 6))
+    res = batch(project, units={"title": {
+        "status": "VERIFIED_DIRECT", "reference": "title",
+        "comparison": "build/port/comparison.json", "depends": ["game/title.tscn"],
+    }})
+    assert not res["ok"] and "dimensions mismatch" in str(res["errors"])

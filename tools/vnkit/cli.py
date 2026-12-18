@@ -17,7 +17,7 @@ from dataclasses import asdict
 import sys
 from pathlib import Path
 
-from . import __version__, audit, ir
+from . import __version__, audit, imagediff, ir
 from .texttable import export_csv, import_csv
 from .xp3 import XP3Error, extract_xp3, pack_directory
 
@@ -79,6 +79,17 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument("--config", help="Resolve script location and mode from the title resource")
     source.add_argument("path", nargs="?", help="A .vns file or a folder containing .vns files.")
     p.set_defaults(func=_cmd_validate_ir)
+
+    # compare-images
+    p = sub.add_parser("compare-images", help="Compare two PNG screenshots and report objective pixel metrics.")
+    p.add_argument("reference", help="Reference PNG path (original capture).")
+    p.add_argument("actual", help="Actual PNG path (exported port capture).")
+    p.add_argument("--pixel-tolerance", type=int, default=0, help="Per-channel tolerance (0..255) before a pixel counts as differing.")
+    p.add_argument("--max-mae", type=float, help="Fail with exit 1 if mean absolute error exceeds this value.")
+    p.add_argument("--max-diff-ratio", type=float, help="Fail with exit 1 if differing pixel ratio exceeds this value.")
+    p.add_argument("--diff-out", help="Optional path to write a visual diff PNG highlighting changed pixels.")
+    p.add_argument("--json", action="store_true", help="Emit structured JSON output.")
+    p.set_defaults(func=_cmd_compare_images)
     return parser
 
 
@@ -180,6 +191,39 @@ def _cmd_validate_ir(args: argparse.Namespace) -> int:
         else:
             print(f"ok   {file}")
     return 1 if failed else 0
+
+
+def _cmd_compare_images(args: argparse.Namespace) -> int:
+    diff_out = Path(args.diff_out) if args.diff_out else None
+    metrics = imagediff.compare_png(
+        Path(args.reference),
+        Path(args.actual),
+        pixel_tolerance=args.pixel_tolerance,
+        diff_out=diff_out,
+    )
+    ok = bool(metrics["dimensions_match"])
+    if ok and args.max_mae is not None and metrics["mae"] is not None and metrics["mae"] > args.max_mae:
+        ok = False
+    if ok and args.max_diff_ratio is not None and metrics["diff_ratio"] is not None and metrics["diff_ratio"] > args.max_diff_ratio:
+        ok = False
+    payload = {"ok": ok, **metrics}
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False))
+    else:
+        if not metrics["dimensions_match"]:
+            print(
+                f"mismatch: dimensions {metrics['width']}x{metrics['height']} vs "
+                f"{metrics['actual_width']}x{metrics['actual_height']}",
+                file=sys.stderr,
+            )
+        else:
+            status = "ok" if ok else "fail"
+            print(
+                f"{status}: {metrics['width']}x{metrics['height']} "
+                f"mae={metrics['mae']} rmse={metrics['rmse']} max_diff={metrics['max_diff']} "
+                f"diff_ratio={metrics['diff_ratio']} similarity={metrics['similarity']}"
+            )
+    return 0 if ok else 1
 
 
 def main(argv: list[str] | None = None) -> int:

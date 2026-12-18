@@ -17,6 +17,8 @@ var read_ids: Dictionary = {}
 var unlocked_cgs: Dictionary = {}
 ## Unlocked BGM ids.
 var unlocked_bgm: Dictionary = {}
+## Persistent system/global flags shared across playthroughs (`sf.*` in IR).
+var flags: Dictionary = {}
 
 var _path: String = ""
 var _user_dir: String = "user://"
@@ -36,6 +38,7 @@ func setup(user_dir: String, config: VNConfig = null) -> void:
 	read_ids = {}
 	unlocked_cgs = {}
 	unlocked_bgm = {}
+	flags = {}
 	_loaded = true
 	var data: Variant = VNStorage.read_json(_path)
 	if data is Dictionary:
@@ -101,6 +104,38 @@ func is_unlocked(kind: String, id: String) -> bool:
 	return false
 
 
+## Returns a persistent system flag value (for `sf.<key>`), or [param default_value].
+func get_flag(key: String, default_value: Variant = false) -> Variant:
+	if flags.has(key):
+		return flags[key]
+	return default_value
+
+
+## Returns `true` when persistent system flag [param key] is set.
+func has_flag(key: String) -> bool:
+	return flags.has(key)
+
+
+## Sets persistent system flag [param key] and flushes the profile to disk.
+func set_flag(key: String, value: Variant) -> void:
+	if key == "":
+		return
+	if flags.has(key) and typeof(flags[key]) == typeof(value) and flags[key] == value:
+		return
+	flags[key] = value
+	save()
+	changed.emit()
+
+
+## Removes persistent system flag [param key]. Returns `true` when it existed.
+func erase_flag(key: String) -> bool:
+	if not flags.erase(key):
+		return false
+	save()
+	changed.emit()
+	return true
+
+
 ## Writes the profile to disk. Returns `true` on success.
 func save() -> bool:
 	if not _loaded:
@@ -111,6 +146,7 @@ func save() -> bool:
 		"read": _keys_sorted(read_ids),
 		"cgs": _keys_sorted(unlocked_cgs),
 		"bgm": _keys_sorted(unlocked_bgm),
+		"flags": flags.duplicate(true),
 	}
 	var ok := VNStorage.write_json(_path, data, true)
 	if ok:
@@ -148,6 +184,7 @@ func reset_all() -> void:
 	read_ids = {}
 	unlocked_cgs = {}
 	unlocked_bgm = {}
+	flags = {}
 	settings.reset_to_defaults()
 	settings.apply_config_defaults(_config)
 	# Notify listeners (locale reconciliation, bus.settings_changed) of the reset.
@@ -165,6 +202,8 @@ func _from_dict(data: Dictionary) -> void:
 		unlocked_cgs[str(key)] = true
 	for key in data.get("bgm", []):
 		unlocked_bgm[str(key)] = true
+	if data.get("flags") is Dictionary:
+		flags = (data["flags"] as Dictionary).duplicate(true)
 
 
 func _on_setting_changed(_key: String) -> void:

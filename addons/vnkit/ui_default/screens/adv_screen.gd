@@ -10,7 +10,6 @@ extends VNAdvScreen
 ## `component:stage` without touching this script.
 
 const THUMB_SIZE := Vector2i(320, 180)
-const THUMB_INTERVAL := 0.4
 
 var _stage: Node = null
 var _textbox: Node = null
@@ -33,7 +32,6 @@ var _auto_timer: float = 0.0
 var _skip_timer: float = 0.0
 
 var _thumb_image: Image = null
-var _thumb_timer: float = 0.0
 var _built: bool = false
 
 
@@ -59,7 +57,6 @@ func _process(delta: float) -> void:
 	if not _built or ctx == null:
 		return
 	_update_skip_and_auto(delta)
-	_update_thumbnail(delta)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -195,27 +192,28 @@ func _update_skip_and_auto(delta: float) -> void:
 			_do_advance()
 
 
-func _update_thumbnail(delta: float) -> void:
-	if DisplayServer.get_name() == "headless" or _overlay_open() or not ctx.runtime.is_active():
-		return
-	_thumb_timer += delta
-	if _thumb_timer < THUMB_INTERVAL:
-		return
-	_thumb_timer = 0.0
-	if _textbox == null or not bool(_textbox.call("has_active_line")):
-		return
+func _capture_viewport_thumbnail() -> Image:
+	if DisplayServer.get_name() == "headless" or not ctx.runtime.is_active():
+		return null
 	var viewport: Viewport = get_viewport()
 	if viewport == null:
-		return
-	var img: Image = viewport.get_texture().get_image()
+		return null
+	var tex: ViewportTexture = viewport.get_texture()
+	if tex == null:
+		return null
+	var img: Image = tex.get_image()
 	if img == null or img.is_empty():
-		return
+		return null
 	img.resize(THUMB_SIZE.x, THUMB_SIZE.y, Image.INTERPOLATE_BILINEAR)
-	_thumb_image = img
+	return img
 
 
 func _get_thumbnail() -> Image:
-	return _thumb_image
+	# Return the clean scene snapshot captured before an overlay opened; otherwise
+	# capture on demand (e.g. during autosave) without periodic per-frame readbacks.
+	if _overlay_open():
+		return _thumb_image
+	return _capture_viewport_thumbnail()
 
 
 # --- Overlays -----------------------------------------------------------------------
@@ -227,7 +225,9 @@ func _overlay_open() -> bool:
 func _push_overlay(node: Control, kind: String) -> void:
 	if node == null:
 		return
-	if not _overlays.is_empty():
+	if _overlays.is_empty():
+		_thumb_image = _capture_viewport_thumbnail()
+	else:
 		_overlays.back().visible = false
 	_overlays.append(node)
 	_overlay_kinds.append(kind)
@@ -243,6 +243,8 @@ func _pop_overlay() -> void:
 	top.queue_free()
 	if not _overlays.is_empty():
 		_overlays.back().visible = true
+	else:
+		_thumb_image = null
 
 
 func _clear_overlays() -> void:
@@ -251,6 +253,7 @@ func _clear_overlays() -> void:
 			node.queue_free()
 	_overlays.clear()
 	_overlay_kinds.clear()
+	_thumb_image = null
 	if _confirm != null:
 		_confirm.dismiss()
 

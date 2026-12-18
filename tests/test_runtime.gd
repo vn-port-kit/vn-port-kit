@@ -85,7 +85,7 @@ func test_say_advance_and_read_tracking() -> void:
 	assert_eq(rt.state_id, VNRuntime.State.FINISHED)
 	assert_eq(finished, [&"main"])
 	assert_eq(env.ctx.state.backlog.size(), 3)
-	assert_eq(env.ctx.state.backlog[0], {"speaker": "mio", "text": "t_hello"})
+	assert_eq(env.ctx.state.backlog[0], {"speaker": "mio", "text": "t_hello", "voice": "v_001"})
 	# A finished runtime accepts no further advances.
 	assert_false(rt.send_intent(&"advance"))
 
@@ -529,3 +529,77 @@ func test_execution_hits_exclude_hidden_text_and_unreached_instructions() -> voi
 	assert_true(rt.hits.has("text:t_hello"))
 	assert_false(rt.hits.has("text:t_bye"))
 	assert_false(rt.hits.has("ir:main:2"))
+
+
+func test_persistent_system_flags_survive_new_game_and_reload() -> void:
+	_make_env(_base_configure)
+	env.write_text("ja", {
+		"t_clears": "クリア回数:[var=sf.clears]",
+		"t_unlocked": "隠しルート",
+	})
+	env.write_script("main", [
+		{"op": "label", "name": "start"},
+		{"op": "choice", "options": [
+			{"text": "t_choice_a", "target": "normal"},
+			{"text": "t_unlocked", "target": "secret", "cond": "sf.cleared && sf.clears >= 1"},
+		]},
+		{"op": "label", "name": "normal"},
+		{"op": "set", "var": "sf.cleared", "operator": "=", "value": true},
+		{"op": "set", "var": "sf.clears", "operator": "+=", "value": 1},
+		{"op": "plugin", "id": "bonus", "var": "sf.best_score"},
+		{"op": "say", "text": "t_clears"},
+		{"op": "end"},
+		{"op": "label", "name": "secret"},
+		{"op": "say", "text": "t_unlocked"},
+		{"op": "end"},
+	])
+	env.ctx.register_plugin("bonus", func(_args: Dictionary): rt.complete_plugin(99))
+	# First playthrough: only 1 choice is visible because sf.cleared is not set yet.
+	assert_true(rt.start())
+	assert_eq(rt.choice_items.size(), 1)
+	assert_true(rt.send_intent(&"choice_selected", {"index": 0}))
+	assert_eq(rt.build_say_line(rt.waiting_instruction()).plain, "クリア回数:1")
+	assert_true(rt.send_intent(&"advance"))
+	assert_eq(rt.state_id, VNRuntime.State.FINISHED)
+	assert_eq(env.ctx.profile.get_flag("cleared"), true)
+	assert_eq(int(env.ctx.profile.get_flag("best_score")), 99)
+
+	# Second playthrough in a fresh context: sf.* persisted on disk and unlocks the bonus choice.
+	env.build_context()
+	rt = env.ctx.runtime
+	assert_true(rt.start())
+	assert_eq(rt.choice_items.size(), 2)
+	assert_eq(rt.choice_items[1].text_id, "t_unlocked")
+	assert_true(rt.send_intent(&"choice_selected", {"index": 1}))
+	assert_eq(rt.waiting_instruction().get("text", ""), "t_unlocked")
+
+
+func test_movie_stopped_and_fx_persistence_rules() -> void:
+	_make_env()
+	env.write_script("main", [
+		{"op": "label", "name": "start"},
+		{"op": "fx", "name": "shake", "params": {"strength": 6.0}},
+		{"op": "fx", "name": "flash", "params": {"dur": 0.2}},
+		{"op": "fx", "name": "sepia", "params": {"intensity": 0.5}},
+		{"op": "transition", "kind": "fade_out", "dur": 0.3},
+		{"op": "movie", "id": "opening", "loop": false},
+		{"op": "say", "text": "t_hello"},
+		{"op": "transition", "kind": "fade_in", "dur": 0.3},
+		{"op": "fx", "name": "clear", "params": {"target": "sepia"}},
+		{"op": "say", "text": "t_bye"},
+		{"op": "end"},
+	])
+	assert_true(rt.start())
+	# One-shot shake/flash do not linger; persistent fade_out & custom fx do.
+	assert_false(env.ctx.state.stage["fx"].has("shake"))
+	assert_false(env.ctx.state.stage["fx"].has("flash"))
+	assert_true(env.ctx.state.stage["fx"].has("fade_out"))
+	assert_true(env.ctx.state.stage["fx"].has("sepia"))
+	assert_eq(env.ctx.state.stage.get("movie"), "opening")
+	# When the presentation finishes the movie, movie_stopped clears stage["movie"].
+	env.ctx.bus.movie_stopped.emit()
+	assert_eq(env.ctx.state.stage.get("movie"), "")
+	# Advancing clears fade_out and sepia.
+	assert_true(rt.send_intent(&"advance"))
+	assert_false(env.ctx.state.stage["fx"].has("fade_out"))
+	assert_false(env.ctx.state.stage["fx"].has("sepia"))

@@ -120,17 +120,50 @@ func list_slots() -> Array[Dictionary]:
 	return out
 
 
-## Returns `{slot, exists, valid, saved_at, meta}` for one slot.
+## Returns `{slot, exists, valid, status, saved_version, saved_at, saved_at_text, meta}` for one slot.
+## `status` is `"empty"`, `"valid"`, `"incompatible"` or `"corrupt"`.
 func slot_info(slot: int) -> Dictionary:
 	var exists: bool = is_valid_slot(slot) and FileAccess.file_exists(save_path(slot))
-	var record: Dictionary = load_slot(slot)
+	if not exists:
+		return {
+			"slot": slot, "exists": false, "valid": false, "status": "empty",
+			"saved_version": "", "saved_at": 0.0, "saved_at_text": "", "meta": {},
+		}
+	var raw: Variant = VNStorage.read_json(save_path(slot))
+	if not (raw is Dictionary):
+		return {
+			"slot": slot, "exists": true, "valid": false, "status": "corrupt",
+			"saved_version": "", "saved_at": 0.0, "saved_at_text": "", "meta": {},
+		}
+	var raw_dict: Dictionary = raw as Dictionary
+	if not raw_dict.has("state") or not (raw_dict["state"] is Dictionary) or not (raw_dict.get("meta", {}) is Dictionary):
+		return {
+			"slot": slot, "exists": true, "valid": false, "status": "corrupt",
+			"saved_version": "", "saved_at": 0.0, "saved_at_text": "", "meta": {},
+		}
+	var raw_meta: Dictionary = raw_dict.get("meta", {}) as Dictionary
+	var saved_version: String = str(raw_meta.get("version", ""))
+	var schema: int = int(raw_dict.get("schema", 1))
+	if schema > SAVE_SCHEMA or (_version != "" and raw_meta.get("version", _version) != _version):
+		return {
+			"slot": slot, "exists": true, "valid": false, "status": "incompatible",
+			"saved_version": saved_version, "saved_at": float(raw_dict.get("saved_at", 0.0)),
+			"saved_at_text": str(raw_dict.get("saved_at_text", "")), "meta": raw_meta,
+		}
+	var record: Dictionary = _migrate(raw_dict)
 	if record.is_empty():
-		return {"slot": slot, "exists": exists, "valid": false, "saved_at": 0.0, "saved_at_text": "", "meta": {}}
+		return {
+			"slot": slot, "exists": true, "valid": false, "status": "incompatible",
+			"saved_version": saved_version, "saved_at": float(raw_dict.get("saved_at", 0.0)),
+			"saved_at_text": str(raw_dict.get("saved_at_text", "")), "meta": raw_meta,
+		}
 	var meta: Dictionary = record.get("meta", {}) if record.get("meta") is Dictionary else {}
 	return {
 		"slot": slot,
-		"exists": exists,
+		"exists": true,
 		"valid": true,
+		"status": "valid",
+		"saved_version": saved_version,
 		"saved_at": float(record.get("saved_at", 0.0)),
 		"saved_at_text": str(record.get("saved_at_text", "")),
 		"meta": meta,

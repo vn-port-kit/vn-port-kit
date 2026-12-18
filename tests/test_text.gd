@@ -93,3 +93,11 @@ func test_unclosed_bracket() -> void:
 	assert_eq(VNText.to_bbcode("abc["), "abc[lb]")
 	assert_eq(VNText.plain_text("abc["), "abc[")
 	assert_eq(VNText.visible_length("abc["), 4)
+
+
+func test_referenced_vars() -> void:
+	assert_eq(VNText.referenced_vars("plain text"), PackedStringArray())
+	assert_eq(
+		VNText.referenced_vars("\\[name\\] [name] [var=coins] [var=sf.clears] [name]"),
+		PackedStringArray(["coins", "name", "sf.clears"]),
+	)

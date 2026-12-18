@@ -540,7 +540,7 @@ def audit_project(root: str | Path, config_res: str = DEFAULT_CONFIG) -> AuditRe
 
     for key, source in default_table.items():
         try:
-            expected = markup.signature(source)
+            expected = markup.inspect(source)
         except ValueError as exc:
             errors.append(f"text[{default_locale}] {key}: markup: {exc}")
             continue
@@ -552,8 +552,22 @@ def audit_project(root: str | Path, config_res: str = DEFAULT_CONFIG) -> AuditRe
                     errors.append(f"text[{locale}]: missing or empty scene text id {key!r}")
                 continue
             try:
-                if expected != markup.signature(table[key]):
-                    errors.append(f"text[{locale}] {key}: markup or variables differ from {default_locale}")
+                actual = markup.inspect(table[key])
+            except ValueError as exc:
+                errors.append(f"text[{locale}] {key}: markup: {exc}")
+                continue
+            if expected.variables != actual.variables:
+                errors.append(f"text[{locale}] {key}: markup variables differ from {default_locale}")
+            elif expected.pauses != actual.pauses:
+                warnings.append(f"text[{locale}] {key}: pause tags differ from {default_locale}")
+    for locale, table in tables.items():
+        if locale == default_locale:
+            continue
+        for key, value in table.items():
+            if key in default_table or not value.strip():
+                continue
+            try:
+                markup.inspect(value)
             except ValueError as exc:
                 errors.append(f"text[{locale}] {key}: markup: {exc}")
 

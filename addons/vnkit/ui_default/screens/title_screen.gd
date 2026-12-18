@@ -19,14 +19,7 @@ func _on_bound() -> void:
 	_build_ui()
 	ctx.bus.locale_changed.connect(_on_locale_changed)
 	_refresh()
-
-
-func _process(delta: float) -> void:
-	# Keep the focus on the first available action when nothing is focused.
-	if _overlay == null and is_inside_tree() and get_viewport().gui_get_focus_owner() == null:
-		var first: Button = _buttons["new_game"] as Button
-		if first != null and first.is_visible_in_tree():
-			first.grab_focus()
+	_focus_default_action()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -38,6 +31,21 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		_request_quit()
 		get_viewport().set_input_as_handled()
+	elif (
+		(event.is_action_pressed("ui_up") or event.is_action_pressed("ui_down")
+		or event.is_action_pressed("ui_left") or event.is_action_pressed("ui_right"))
+		and is_inside_tree() and get_viewport().gui_get_focus_owner() == null
+	):
+		_focus_default_action()
+		get_viewport().set_input_as_handled()
+
+
+func _focus_default_action() -> void:
+	if _overlay != null or not is_inside_tree():
+		return
+	var first: Button = _buttons.get("new_game", null) as Button
+	if first != null and first.is_visible_in_tree() and not first.disabled:
+		first.grab_focus.call_deferred()
 
 
 # --- Actions ----------------------------------------------------------------------
@@ -104,6 +112,7 @@ func _close_overlay() -> void:
 	_overlay.queue_free()
 	_overlay = null
 	_refresh()
+	_focus_default_action()
 
 
 func _on_locale_changed(_locale: String) -> void:

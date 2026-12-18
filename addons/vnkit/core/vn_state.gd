@@ -62,8 +62,15 @@ func reset(p_script_id: String = "main") -> void:
 
 
 ## Appends a line reference to the backlog, trimming to [constant BACKLOG_LIMIT].
-func add_backlog(speaker_id: String, text_id: String) -> void:
-	backlog.append({"speaker": speaker_id, "text": text_id})
+## Optional [param voice_id] and [param vars_snapshot] are stored only when non-empty
+## so plain lines remain compact and backwards-compatible with older saves.
+func add_backlog(speaker_id: String, text_id: String, voice_id: String = "", vars_snapshot: Dictionary = {}) -> void:
+	var entry: Dictionary = {"speaker": speaker_id, "text": text_id}
+	if voice_id != "":
+		entry["voice"] = voice_id
+	if not vars_snapshot.is_empty():
+		entry["vars"] = vars_snapshot.duplicate(true)
+	backlog.append(entry)
 	while backlog.size() > BACKLOG_LIMIT:
 		backlog.pop_front()
 
@@ -104,6 +111,8 @@ func from_dict(data: Dictionary) -> void:
 	if raw_stage is Dictionary:
 		for key in ["bg", "cg", "movie"]:
 			stage[key] = str((raw_stage as Dictionary).get(key, ""))
+		if (raw_stage as Dictionary).has("movie_loop"):
+			stage["movie_loop"] = bool((raw_stage as Dictionary).get("movie_loop", false))
 		var raw_chars: Variant = (raw_stage as Dictionary).get("chars", {})
 		if raw_chars is Dictionary:
 			for cid in (raw_chars as Dictionary):
@@ -128,7 +137,18 @@ func from_dict(data: Dictionary) -> void:
 	backlog = []
 	for entry in data.get("backlog", []):
 		if entry is Dictionary:
-			backlog.append({"speaker": str((entry as Dictionary).get("speaker", "")), "text": str((entry as Dictionary).get("text", ""))})
+			var raw_entry: Dictionary = entry as Dictionary
+			var item: Dictionary = {
+				"speaker": str(raw_entry.get("speaker", "")),
+				"text": str(raw_entry.get("text", "")),
+			}
+			var voice: String = str(raw_entry.get("voice", ""))
+			if voice != "":
+				item["voice"] = voice
+			var raw_vars: Variant = raw_entry.get("vars", null)
+			if raw_vars is Dictionary and not (raw_vars as Dictionary).is_empty():
+				item["vars"] = (raw_vars as Dictionary).duplicate(true)
+			backlog.append(item)
 	playtime = float(data.get("playtime", 0.0))
 	wait = _empty_wait()
 	var raw_wait: Variant = data.get("wait", {})

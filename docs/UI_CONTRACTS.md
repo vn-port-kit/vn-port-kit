@@ -114,8 +114,12 @@ Subscribes to `bg_changed`, `char_shown`, `char_hidden`, `chars_hidden_all`,
 - Missing textures/movies become labelled placeholders.
 - Built-in transitions: `fade_out`, `fade_in`, `flash`, `cut`.
 - Built-in FX: `shake` (`strength`, `dur`), `flash` (`dur`), `fade_out`,
-  `fade_in`. Unknown FX are logged and re-emitted through the `fx_played`
-  signal for title-specific effects.
+  `fade_in`, `clear`. Unknown FX are logged and re-emitted through the `fx_played`
+  signal for title-specific effects. Persistent `fade_out` and custom FX in
+  `stage.fx` are restored by `rebuild()`.
+- Movies emit `movie_stopped` when playback or a missing-movie placeholder ends
+  (or via `stop_movie()`), clearing `stage.movie` so later saves do not replay
+  finished movies.
 - Character positions: `far_left` (0.12), `left` (0.26), `center` (0.5),
   `right` (0.74), `far_right` (0.88), or a float `0.0–1.0`.
 
@@ -125,8 +129,11 @@ Subscribes to `bg_changed`, `char_shown`, `char_hidden`, `chars_hidden_all`,
 - Typewriter driven by `settings.text_speed` (characters per second, `0` =
   instant) and the typing plan pauses (`[w=N]`, `[wc]`).
 - Input contract: `advance_or_complete()` returns `true` while the typewriter
-  consumed the press (completes the line, including click-waits); once the line
-  is complete it returns `false` so the screen sends the `advance` intent.
+  consumed the press — resuming typing from an active `[wc]` click-wait,
+  fast-forwarding to the next `[wc]` if one remains, or completing the line;
+  once the line is complete it returns `false` so the screen sends the `advance`
+  intent. `complete()` (used by instant speed and skip mode) reveals the entire
+  line immediately. The continue indicator is also shown while waiting at `[wc]`.
 - Style hooks for subclasses: `_create_panel_style() -> StyleBox` and
   `_create_nameplate_style(accent: Color) -> StyleBox`. A title override under
   `game/ui/` can subclass `VNTextboxView` and override only these hooks.
@@ -136,11 +143,13 @@ Subscribes to `bg_changed`, `char_shown`, `char_hidden`, `chars_hidden_all`,
 Godot 4.7's `RichTextLabel` has no built-in ruby tag, so the kit ships its own:
 
 - `VNText.typing_plan()` emits `[vrruby reading=…]base[/vrruby]`.
-- `VNRubyEffect` (a `RichTextEffect`) records glyph positions while the label
-  draws.
-- `VNTextLabel._draw()` paints readings above the base glyphs, centres them over
-  the group, clamps them to the label width, and reveals a reading as soon as
-  the first base glyph becomes visible (`set_visible_chars(n)`).
+- `VNRubyEffect` (a `RichTextEffect`) records per-instance glyph positions
+  keyed by `owner_id`, plus `relative_index` and glyph font/index, so multiple
+  `VNTextLabel` instances render concurrently without clobbering each other.
+- `VNTextLabel._draw()` separates adjacent identical readings via
+  `relative_index`, draws wrapped ruby spans once over their widest line segment,
+  centres using actual `TextServer` glyph advances, clamps to the label width,
+  and reveals a reading when the first base glyph becomes visible (`set_visible_chars(n)`).
 - Give the label top padding of `ruby_pad()` (the textbox does this) and keep
   `clip_contents = false`. `refresh_spacing()` sets `line_separation` so
   readings on wrapped lines never collide with the previous line.
@@ -163,8 +172,8 @@ English fallback when missing).
 
 | Component | Key API | Signals |
 | --- | --- | --- |
-| `VNBacklogView` | `open()`, `close()`, `refresh()` | `closed` |
-| `VNSaveLoadView` | `open("save"\|"load")`, `close()`, `refresh()`, `mode()` | `closed`, `slot_saved(slot)`, `slot_loaded(slot)` |
+| `VNBacklogView` | `open()`, `close()`, `refresh()` (renders ruby/BBCode via `VNTextLabel`, keeps snapshotted flag vars and replays voices) | `closed`, `voice_replay_requested(voice_id)` |
+| `VNSaveLoadView` | `open("save"\|"load")`, `close()`, `refresh()`, `mode()` (re-localises previews/chapters and confirms before overwriting incompatible/corrupt slots) | `closed`, `slot_saved(slot)`, `slot_loaded(slot)` |
 | `VNSettingsView` | `open()`, `close()`, static `apply_fullscreen(enabled)` | `closed` |
 | `VNPauseMenu` | `open()`, `close()` | `resume_requested`, `save_requested`, `load_requested`, `backlog_requested`, `settings_requested`, `title_requested`, `quit_requested` |
 | `VNConfirmDialog` | `ask(message, on_yes, yes_text, no_text)`, `cancel()`, `dismiss()` | `answered(yes)` |
@@ -177,11 +186,12 @@ Add the translations to every locale table in `game/data/text/`; `vnkit audit`
 reports missing `__ui.*` keys as warnings.
 
 `auto`, `auto_delay`, `autosave`, `back`, `backlog`, `backlog_empty`,
-`bgm_volume`, `cancel`, `close`, `confirm_quit`, `confirm_title`, `continue`,
-`empty_slot`, `fullscreen`, `gallery`, `gallery_cg`, `gallery_empty`,
-`gallery_music`, `instant`, `language`, `load`, `locked`, `log`,
+`bgm_volume`, `cancel`, `close`, `confirm_overwrite_incompatible`,
+`confirm_quit`, `confirm_title`, `continue`, `corrupt_slot`, `empty_slot`,
+`fullscreen`, `gallery`, `gallery_cg`, `gallery_empty`, `gallery_music`,
+`incompatible_slot`, `instant`, `language`, `load`, `locked`, `log`,
 `master_volume`, `new_game`, `no`, `pause`, `play`, `playtime`, `quit`,
-`resume`, `return_to_title`, `save`, `save_load_hint_load`,
+`replay_voice`, `resume`, `return_to_title`, `save`, `save_load_hint_load`,
 `save_load_hint_save`, `saved`, `se_volume`, `settings`, `skip`, `skip_unread`,
 `slot_n`, `stop`, `stop_voice_on_advance`, `text_speed`, `title`,
 `voice_volume`, `yes`.

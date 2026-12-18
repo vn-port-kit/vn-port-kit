@@ -231,12 +231,24 @@ def test_locale_controls_and_empty_scene_table(tmp_path):
     _write_project(tmp_path)
     def put(locale, text):
         (tmp_path / f"game/data/text/{locale}.json").write_text(json.dumps({"t_0001": text} if text else {}))
-    put("ja", r"\[br] [name] [var=a][w=300][b]A[/b][wc]")
-    put("ko", "[var=a][var=name][w=300][b]B[/b][wc]")
-    assert audit.audit_project(tmp_path).ok
-    for bad in ("short", "[name][var=a][w=300][b]B[wc]", "[name][var=a][wc][b]B[/b][w=300]"):
+    # Ruby, line breaks and formatting order may legitimately differ across locales.
+    put("ja", r"\[br] [ruby=ほし]星[/ruby]と[name]と[var=a][br][w=300][b]A[/b][wc]")
+    put("ko", "[b]B[/b] [var=a]와 [var=name][w=300][wc]")
+    report = audit.audit_project(tmp_path)
+    assert report.ok, report.errors
+    assert not any("pause tags" in w for w in report.warnings)
+
+    # Dropped or extra pause tags warn without blocking valid localization.
+    put("ko", "[var=a]와 [name]")
+    report = audit.audit_project(tmp_path)
+    assert report.ok, report.errors
+    assert any("pause tags differ" in w for w in report.warnings)
+
+    # Missing variables or broken markup nesting remain hard errors.
+    for bad in ("short", "[name][var=a][w=300][b]B[wc]", "[name][var=a][ruby=]X[/ruby]"):
         put("ko", bad)
         assert "markup" in str(audit.audit_project(tmp_path).errors)
+
     put("ko", "")
     (tmp_path / "game/world.tscn").touch()
     (tmp_path / "game/checks.json").write_text('{"a":{"expect":{"x":1}}}')

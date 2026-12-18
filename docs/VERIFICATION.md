@@ -41,7 +41,7 @@ godot --headless --path . --import
 godot --headless --path . --script res://tests/run_tests.gd
 ```
 
-Result: **116 tests, 116 passed, 0 failed**. Tests are self-contained
+Result: **123 tests, 123 passed, 0 failed**. Tests are self-contained
 synthetic fixtures (`tests/helpers.gd`); none depend on a demo title.
 
 | File | Covers |
@@ -67,19 +67,22 @@ uv sync --project tools
 uv run --project tools pytest -q
 ```
 
-Result: **102 passed** with Godot on PATH. This includes temporary projects for A–D,
-negative smoke cases, a two-route plugin story and shop save/load checks.
+Result: **110 passed** with Godot on PATH. This includes temporary projects for A–D,
+negative smoke cases, a two-route plugin story, shop save/load checks, PNG image
+comparison metrics, and the minimal reference port converter.
 Without Godot the eight engine fixtures are skipped in the Python job.
 The Linux Godot job runs these fixtures separately.
 
 | File | Covers |
 | --- | --- |
-| `tools/tests/test_evidence.py` | Research reuse, stale or missing evidence, final audit, failed reruns, invalid samples and a synthetic 10,000-unit batch |
+| `tools/tests/test_evidence.py` | Research reuse, stale or missing evidence, final audit, failed reruns, invalid samples, custom export preset paths, PNG metric enforcement and a synthetic 10,000-unit batch |
+| `tools/tests/test_imagediff.py` | Stdlib PNG decoding across colour types/filters, pixel MAE/RMSE/diff-ratio metrics, visual diff map export and `vnkit compare-images` CLI |
+| `tools/tests/test_example_converter.py` | Minimal reference port converter (`examples/minimal_port/build_sample.py`) passing `vnkit audit` with zero warnings |
 | `tools/tests/test_ir.py` | condition grammar parity with `VNCondition`, IR field/condition validation, version strictness |
-| `tools/tests/test_xp3.py` | XP3 pack/read round-trips, compression, determinism, directory pack/extract, indirect index, encrypted detection, corruption, unsafe paths |
+| `tools/tests/test_xp3.py` | XP3 pack/read/streaming round-trips, compression, determinism, directory pack/extract, indirect index, encrypted detection, corruption, unsafe paths |
 | `tools/tests/test_texttable.py` | sorted tables, CSV export layout, non-empty import, BOM/reserved columns, fresh tables, round-trip |
 | `tools/tests/test_cli.py` | `validate-ir`, XP3 pack/extract, `text export-csv`/`import-csv`, `audit` pass/fail output, `python -m vnkit` |
-| `tools/tests/test_audit.py` | valid project, missing locale/text/asset, unknown speaker, cross-script jump target, unresolved asset key, bad/unknown UI override, plugin registration, stale/UI warnings |
+| `tools/tests/test_audit.py` | valid project, missing locale/text/asset, unknown speaker, cross-script jump target, unresolved asset key, bad/unknown UI override, plugin registration, locale-flexible markup rules, stale/UI warnings |
 
 ## 5. Project audit and IR validation (starter skeleton)
 

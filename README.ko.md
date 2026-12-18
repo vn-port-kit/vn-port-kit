@@ -100,8 +100,9 @@ addons/vnkit/
   ui_default/        테마, 컴포넌트, 화면, 앱 루트
   devtools/          VNDebugOverlay, VNTraceRecorder
 tools/
-  vnkit/             audit, ir, texttable, xp3, cli
+  vnkit/             audit, ir, imagediff, texttable, xp3, cli
   tests/             계약 도구 Python 테스트
+examples/            최소 Mode A/B 변환기·플러그인·UI 오버라이드 레퍼런스 (익스포트 제외)
 tests/               헤드리스 GDScript 테스트 (런타임, UI 계약)
 docs/                DESIGN.md, PORTING_GUIDE.md, IR_SPEC.md, ADAPTERS.md, UI_CONTRACTS.md
 scripts/             verify.sh, export.sh
@@ -127,10 +128,10 @@ scripts/             verify.sh, export.sh
 [docs/VERIFICATION.md](docs/VERIFICATION.md) 참고.
 
 - `godot --headless --path . -- --smoke` → **OK** (스타터 타이틀 자동 플레이)
-- `godot --headless --path . --script res://tests/run_tests.gd` → **116 tests,
-  116 passed** (코어, 오디오, UI 컴포넌트, 레지스트리/계약)
-- `uv run --project tools pytest -q` → **102 passed** (IR/조건 파리티, XP3,
-  텍스트 표, CLI, audit)
+- `godot --headless --path . --script res://tests/run_tests.gd` → **123 tests,
+  123 passed** (코어, 오디오, UI 컴포넌트, 레지스트리/계약)
+- `uv run --project tools pytest -q` → **110 passed** (IR/조건 파리티, XP3,
+  PNG diff, 텍스트 표, CLI, audit, 레퍼런스 변환기)
 - `uv run --project tools vnkit audit --root . --config res://game/title.tres`
   → `audit ok`
 - 익스포트: macOS universal `.zip`(x86_64 + arm64, ad-hoc 서명), Windows x64 `.exe`;

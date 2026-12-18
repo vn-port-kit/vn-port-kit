@@ -38,6 +38,14 @@ var _plugin_var: String = ""
 func _init(p_ctx: VNContext) -> void:
 	ctx = p_ctx
 	state = p_ctx.state
+	ctx.bus.movie_stopped.connect(_on_movie_stopped)
+
+
+## Disconnects bus subscriptions and stops execution. Called by [method VNContext.dispose].
+func dispose() -> void:
+	stop()
+	if ctx != null and ctx.bus != null and ctx.bus.movie_stopped.is_connected(_on_movie_stopped):
+		ctx.bus.movie_stopped.disconnect(_on_movie_stopped)
 
 
 ## Returns `true` while a script is loaded (including waiting states).
@@ -133,7 +141,7 @@ func complete_plugin(result: Variant = null) -> bool:
 		VNLog.warn("VNRuntime: complete_plugin() called while not waiting for a plugin")
 		return false
 	if _plugin_var != "" and result != null:
-		state.flags[_plugin_var] = result
+		apply_set(_plugin_var, "=", result)
 	var pid: String = _plugin_id
 	_plugin_id = ""
 	_plugin_var = ""
@@ -311,7 +319,7 @@ func _execute(ins: Dictionary, pc: int) -> void:
 				return
 			state.pc = state.call_stack.pop_back()
 		"if":
-			if VNCondition.evaluate(str(ins.get("cond", "")), state.flags):
+			if VNCondition.evaluate(str(ins.get("cond", "")), _eval_flags()):
 				var idx: int = current_script.label_index(str(ins.get("target", "")))
 				if idx < 0:
 					_fail("if target label '%s' not found" % str(ins.get("target", "")))
@@ -375,14 +383,38 @@ func _execute(ins: Dictionary, pc: int) -> void:
 			var params: Dictionary = {}
 			if ins.get("params") is Dictionary:
 				params = (ins["params"] as Dictionary).duplicate(true)
-			state.stage["fx"][fx_name] = params
+			var persist: bool = bool(params.get("persist", false))
+			if fx_name == "fade_in":
+				state.stage["fx"].erase("fade_out")
+			elif fx_name == "clear":
+				var target_fx: String = str(params.get("target", ""))
+				if target_fx != "":
+					state.stage["fx"].erase(target_fx)
+				else:
+					state.stage["fx"].clear()
+			elif fx_name in ["shake", "flash"] and not persist:
+				# One-shot visual effects should not stick in save snapshots forever.
+				pass
+			else:
+				state.stage["fx"][fx_name] = params
 			ctx.bus.fx_requested.emit(fx_name, params)
 		"transition":
-			ctx.bus.transition_requested.emit(str(ins.get("kind", "fade")), float(ins.get("dur", 0.3)))
+			var trans_kind: String = str(ins.get("kind", "fade"))
+			var trans_dur: float = float(ins.get("dur", 0.3))
+			if trans_kind == "fade_out":
+				state.stage["fx"]["fade_out"] = {"dur": trans_dur}
+			elif trans_kind in ["fade_in", "cut"]:
+				state.stage["fx"].erase("fade_out")
+			ctx.bus.transition_requested.emit(trans_kind, trans_dur)
 		"movie":
 			var mid: String = str(ins.get("id", ""))
+			var mloop: bool = bool(ins.get("loop", false))
 			state.stage["movie"] = mid
-			ctx.bus.movie_requested.emit(mid, bool(ins.get("loop", false)), bool(ins.get("skippable", true)))
+			if mloop:
+				state.stage["movie_loop"] = true
+			else:
+				state.stage.erase("movie_loop")
+			ctx.bus.movie_requested.emit(mid, mloop, bool(ins.get("skippable", true)))
 		"bgm":
 			var bid: String = str(ins.get("id", ""))
 			var loop: bool = bool(ins.get("loop", true))
@@ -412,7 +444,8 @@ func _begin_say(ins: Dictionary, pc: int) -> void:
 	var line: VNSayLine = build_say_line(ins)
 	if ctx.strict_checks:
 		hits["text:" + line.text_id] = true
-	state.add_backlog(line.speaker_id, line.text_id)
+	var vars_snapshot: Dictionary = ctx.flag_variables_for(ctx.loc.text(line.text_id))
+	state.add_backlog(line.speaker_id, line.text_id, line.voice_id, vars_snapshot)
 	ctx.bus.backlog_changed.emit()
 	state_id = State.WAIT_INPUT
 	_waiting_pc = pc
@@ -424,6 +457,7 @@ func _begin_say(ins: Dictionary, pc: int) -> void:
 func _begin_choice(ins: Dictionary, pc: int) -> void:
 	# Resolve visible options (conditions are evaluated against current flags).
 	var items: Array[VNChoiceItem] = []
+	var eval_flags: Dictionary = _eval_flags()
 	var raw_options: Variant = ins.get("options", [])
 	if raw_options is Array:
 		for raw_opt in (raw_options as Array):
@@ -431,7 +465,7 @@ func _begin_choice(ins: Dictionary, pc: int) -> void:
 				continue
 			var opt: Dictionary = raw_opt
 			var cond: String = str(opt.get("cond", ""))
-			if cond != "" and not VNCondition.evaluate(cond, state.flags):
+			if cond != "" and not VNCondition.evaluate(cond, eval_flags):
 				continue
 			var item := VNChoiceItem.new()
 			item.index = items.size()
@@ -568,9 +602,25 @@ func _do_jump(ins: Dictionary) -> void:
 	state.pc = idx
 
 
-## Applies a `set` operation to [param var_name] in the flag dictionary.
+## Applies a `set` operation to [param var_name].
+## Names prefixed with `sf.` persist in [member VNProfile.flags] across playthroughs;
+## all other names mutate the session's [member VNGameState.flags].
 func apply_set(var_name: String, op: String, value: Variant) -> void:
 	if var_name == "":
+		return
+	if var_name.begins_with("sf.") and ctx != null and ctx.profile != null:
+		var skey: String = var_name.substr(3)
+		if skey == "":
+			return
+		match op:
+			"=":
+				ctx.profile.set_flag(skey, value)
+			"+=":
+				ctx.profile.set_flag(skey, _num_add(ctx.profile.get_flag(skey, 0), value))
+			"-=":
+				ctx.profile.set_flag(skey, _num_sub(ctx.profile.get_flag(skey, 0), value))
+			_:
+				VNLog.warn("VNRuntime: unknown set operator '%s'" % op)
 		return
 	match op:
 		"=":
@@ -581,6 +631,21 @@ func apply_set(var_name: String, op: String, value: Variant) -> void:
 			state.flags[var_name] = _num_sub(state.flags.get(var_name, 0), value)
 		_:
 			VNLog.warn("VNRuntime: unknown set operator '%s'" % op)
+
+
+func _eval_flags() -> Dictionary:
+	if ctx == null or ctx.profile == null or ctx.profile.flags.is_empty():
+		return state.flags
+	var merged: Dictionary = state.flags.duplicate()
+	for key in ctx.profile.flags:
+		merged["sf." + str(key)] = ctx.profile.flags[key]
+	return merged
+
+
+func _on_movie_stopped() -> void:
+	if state != null and state.stage is Dictionary:
+		state.stage["movie"] = ""
+		state.stage.erase("movie_loop")
 
 
 func _play_voice(line: VNSayLine) -> void:
