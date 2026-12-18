@@ -100,8 +100,9 @@ Use whichever primitives fit the title; skip, wrap, or adapt any piece freely.
 2. **Design for the actual title.** Update `project.godot` (`config/name`,
    `custom_user_dir_name`, viewport width/height matching the original aspect
    ratio) and `export_presets.cfg` (bundle id, product name, output paths,
-   `include_filter` for any custom data extensions; set
-   `binary_format/embed_pck=false` on Windows for >1.5 GB full-voice ports).
+   `include_filter` for any custom data extensions; Windows defaults to
+   `binary_format/embed_pck=false` so `.exe` and `.pck` are shipped separately,
+   avoiding PE size limits on >1.5 GB full-voice ports).
    Keep `project.godot` `config/name`, macOS `export_path` (uncompressed
    `build/macos/<Title>.app` by default), and `bundle_identifier` strictly
    **ASCII** — Godot derives macOS bundle, executable, and `.pck` filenames from

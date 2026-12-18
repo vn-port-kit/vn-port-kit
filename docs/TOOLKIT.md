@@ -114,9 +114,9 @@ Standard library only at runtime (Python 3.11+, run via `uv run --project tools 
   `viewport_height` in `project.godot` to the original's design resolution
   (e.g. `800×600`, `1024×768`, `1280×720`, `1920×1080`). `canvas_items` stretch
   with `keep` aspect preserves crisp framing on any monitor.
-- **Large full-voice titles (>1.5 GB)**: in `export_presets.cfg`, set
-  `binary_format/embed_pck=false` for Windows so Godot writes an external `.pck`
-  beside the `.exe` instead of exceeding PE executable limits.
+- **Large full-voice titles (>1.5 GB)**: Windows already defaults to
+  `binary_format/embed_pck=false` in `export_presets.cfg` so Godot writes an
+  external `.pck` beside the `.exe` instead of exceeding PE executable limits.
 - **Custom data file extensions**: add extensions read directly from `res://`
   (e.g. `*.csv`, `*.txt`, `*.dat`, `*.ks`) to `include_filter` in
   `export_presets.cfg`.
@@ -127,7 +127,8 @@ Standard library only at runtime (Python 3.11+, run via `uv run --project tools 
   `export_presets.cfg`, exports macOS directly to an uncompressed universal
   `.app` bundle by default (`export_path="build/macos/<Title>.app"`, reducing
   zip/Archive Utility filename normalization risks; `.zip` remains supported via
-  `export_path` or `PORT_MACOS_FORMAT=zip`), and builds Windows x64 `.exe` (set
+  `export_path` or `PORT_MACOS_FORMAT=zip`), and builds Windows x64 `.exe` +
+  external `.pck` (set
   `PORT_TARGETS="macos"` or `PORT_TARGETS="windows"` to build one target). On
   macOS hosts, checks ASCII bundle/executable/`.pck`/`CFBundleIdentifier` names
   (`PORT_STRICT_EXPORT=1` turns warnings into errors), runs
