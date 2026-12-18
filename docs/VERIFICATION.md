@@ -148,7 +148,8 @@ ruby rendering, z-order and clipping.
   macOS and Windows builds, smoke-tests the exported macOS app headlessly
   (`--headless -- --smoke`) and uploads both artifacts
 
-Latest verified run: [run 50231390348](https://github.com/vn-port-kit/vn-port-kit/actions/runs/50231390348)
+Verified CI run on the organization repository:
+[run 50231390348](https://github.com/vn-port-kit/vn-port-kit/actions/runs/50231390348)
 on `main` — **success**: GDScript tests on Ubuntu, macOS and Windows; Python
 tooling tests & demo freshness; macOS + Windows export with exported-app smoke
 test. The repository is owned by the [vn-port-kit](https://github.com/vn-port-kit)
