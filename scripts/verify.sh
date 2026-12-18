@@ -7,8 +7,8 @@ cd "$(dirname "$0")/.."
 
 GODOT_VERSION="$(godot --version 2>/dev/null || true)"
 case "$GODOT_VERSION" in
-  4.7.2*) ;;
-  *) echo "warning: expected Godot 4.7.2, found: ${GODOT_VERSION:-not found}" >&2 ;;
+  4.7.2|4.7.2.*) ;;
+  *) echo "error: expected Godot 4.7.2, found: ${GODOT_VERSION:-not found}" >&2; exit 1 ;;
 esac
 
 echo "==> Godot import"

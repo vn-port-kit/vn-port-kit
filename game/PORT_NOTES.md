@@ -10,7 +10,11 @@ Fill this file in for every port (see `AGENTS.md`).
 - **Variant groups** (shared implementation, boundary cases, exceptions)
 - **Open runtime questions** (checkpoint, missing observation, stop condition, result)
 - **Independent export checks** (platforms tested without the original installation)
-- **Last check and next investigation**
+- **Last playable build and verified scope**
+- **Last check and next independent action**
+- **Remaining IDs, failed approaches and conditions for resuming**
+- **Source file exclusions and catalog reconciliation**
+- **Requested platforms, artifact hashes and native run logs**
 - **Converter command** (reads `original/`, reproduces `game/data/` and `game/assets/`):
 - **Target locales**:
 - **Implemented**: (IR coverage, UI overrides, plugins)

@@ -11,6 +11,8 @@ import csv
 import json
 from pathlib import Path
 
+from .jsonio import loads
+
 RESERVED_COLUMNS: tuple[str, ...] = ("id", "note", "context", "speaker")
 #: Locale columns that are written back on import. Any column that looks like a
 #: locale code (lowercase letters, optional region) and is not reserved is used.
@@ -27,7 +29,7 @@ def load_table(path: Path) -> dict[str, str]:
     path = Path(path)
     if not path.exists():
         return {}
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError(f"{path}: text table must be a JSON object")
     return {str(k): str(v) for k, v in data.items()}

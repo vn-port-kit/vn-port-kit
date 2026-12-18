@@ -192,13 +192,18 @@ func register(ctx: VNContext) -> void:
 3. In `run(args)`, add your `Control` to `ctx.ui_host` (the app root), run your
    gameplay, then call `ctx.runtime.complete_plugin(score)`. The optional `var`
    stores the result in flags for `if` conditions.
-4. For headless tests/CI, complete immediately with a deterministic value (check
-   `DisplayServer.get_name() == "headless"`).
+4. For headless tests and CI, drive the real gameplay logic with deterministic
+   inputs. Assert both success and failure paths. Never substitute a constant
+   score just because the display server is headless.
 5. **Save state:** restoring while waiting on a plugin re-invokes the handler
    with the same `args`; plugin-internal state is not saved automatically.
    Either complete before saves, or persist/restore plugin state deterministically.
 
 ## 8. Verify on the target platforms
+
+For a port use the [release workflow](AGENT_WORKFLOW.md#iteration-and-release)
+to bind the tests to the build. These lower-level kit checks alone never
+create a release receipt.
 
 ```bash
 ./scripts/verify.sh

@@ -131,3 +131,22 @@ def test_smoke_cannot_hide_failure(project, bad):
     ])
     configure(project, "A", {"broken": {"expect": {"script": "main"}}})
     smoke(project, False)
+
+
+def test_selected_checkpoint_only_credits_executed_targets(project):
+    write_script(project / "game/data/scripts/main.vns", "main", [
+        {"op": "label", "name": "start"}, {"op": "say", "text": "left"},
+        {"op": "say", "text": "right"}, {"op": "end"},
+        {"op": "say", "text": "done"},
+    ])
+    configure(project, "A", {
+        "other": {"expect": {"lines": ["wrong"]}},
+        "late": {"input": {"checkpoint": {"script_id": "main", "pc": 2, "wait": {}}},
+                 "expect": {"lines": ["right"]}},
+    })
+    run = run_game(project, "--", "--smoke", "--case=late")
+    assert run.returncode == 0 and "VNKit smoke test: OK (1 cases)" in run.stdout, run.stderr
+    [data] = [json.loads(s.removeprefix("VNKit coverage: ")) for s in run.stdout.splitlines()
+              if s.startswith("VNKit coverage: ")]
+    assert data["case"] == "late" and set(data["hits"]) == {"ir:main:2", "ir:main:3", "text:right"}
+    assert run_game(project, "--", "--smoke", "--case=missing").returncode == 1

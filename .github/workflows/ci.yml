@@ -161,3 +161,22 @@ jobs:
         with:
           name: vn-port-kit-windows
           path: build/windows/VNPortKit.exe
+
+  packaged-windows:
+    name: Run exported EXE on Windows
+    needs: export
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v8
+        with:
+          name: vn-port-kit-windows
+          path: package
+      - name: Smoke-test the embedded game outside the project
+        working-directory: package
+        run: python ../scripts/check_godot.py smoke ./VNPortKit.exe --headless -- --smoke

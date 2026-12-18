@@ -69,7 +69,7 @@ def test_agent_can_resume_after_converter_failure(tmp_path, monkeypatch):
         '{"revision": os.environ["PORT_SOURCE_REVISION"],"mapped":{"a":"case:shop"},'
         '"unsupported":[],"unresolved":[]}))'
     )
-    (tmp_path / "scripts/verify.sh").write_text("exit 0")
+    (tmp_path / "scripts/verify.sh").write_text("""echo 'VNKit coverage: {"case":"shop","hits":[]}'""")
     result = workflow(tmp_path, converter)
     assert result["ok"] and result["stage"] == "verified", result
     assert json.loads((tmp_path / "build/port-state.json").read_text()) == result
@@ -78,3 +78,23 @@ def test_agent_can_resume_after_converter_failure(tmp_path, monkeypatch):
     (tmp_path / converter).write_text("open('game/checks.json','w').write('{}')")
     changed = workflow(tmp_path, converter)
     assert not changed["ok"] and "changed source_index or checks" in str(changed["errors"])
+
+
+def test_interactive_hash_cache_reuses_only_unchanged_files(tmp_path, monkeypatch):
+    from vnkit import proof
+    (tmp_path / "project.godot").touch()
+    (tmp_path / "original").mkdir()
+    source = tmp_path / "original/item"
+    source.write_bytes(b"first")
+    old = workflow(tmp_path)["source"]
+    calls = []
+    original = proof.hashlib.file_digest
+    def count(stream, algo):
+        calls.append(stream.name)
+        return original(stream, algo)
+    monkeypatch.setattr(proof.hashlib, "file_digest", count)
+    assert workflow(tmp_path)["source"] == old and not calls
+    source.write_bytes(b"other")
+    new = workflow(tmp_path)["source"]
+    assert old != new and len(calls) == 1
+    assert inventory(tmp_path) == new and len(calls) == 2

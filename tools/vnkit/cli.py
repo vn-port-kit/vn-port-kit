@@ -34,6 +34,9 @@ def build_parser() -> argparse.ArgumentParser:
     action.add_argument("--record", help="Record a JSON batch of research files and verification evidence")
     action.add_argument("--converter", help="Explicit project-relative tools/build_<title>.py")
     p.add_argument("--export", action="store_true", help="Export after all checks pass")
+    p.add_argument("--preview", action="store_true", help="Development build with declared coverage gaps, no release credit")
+    p.add_argument("--case", help="Run only this smoke case in a preview")
+    p.add_argument("--idle-timeout", type=int, default=1800, help="Seconds without stage log progress before stopping")
     p.set_defaults(func=_cmd_port)
 
     # audit
@@ -82,7 +85,8 @@ def build_parser() -> argparse.ArgumentParser:
 def _cmd_port(args: argparse.Namespace) -> int:
     from .port import workflow
 
-    result = workflow(Path(args.root), args.converter, args.export, args.record)
+    result = workflow(Path(args.root), args.converter, args.export, args.record,
+                      preview=args.preview, case=args.case, idle_timeout=args.idle_timeout)
     print(json.dumps(result, ensure_ascii=False))
     return int(not result["ok"])
 

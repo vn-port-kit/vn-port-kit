@@ -1,5 +1,6 @@
 """Reject engine errors and premature exits even if Godot returns status zero."""
 
+import os
 import re
 import subprocess
 import sys
@@ -13,9 +14,14 @@ MARKERS = {
 
 
 def check(stage, command):
+    timeout = 1200 if stage in ("import", "export") else 240
+    if stage == "smoke":
+        timeout = int(os.environ.get("VN_SMOKE_TIMEOUT", "1200"))
+        if timeout <= 0:
+            raise ValueError("VN_SMOKE_TIMEOUT must be positive")
     try:
         run = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             timeout=1200 if stage in ("import", "export") else 240)
+                             timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         print((exc.stdout or b"").decode("utf-8", "replace"))
         print(f"Godot {stage} timed out", file=sys.stderr)

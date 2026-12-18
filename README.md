@@ -133,9 +133,9 @@ Local starter and fixture checks are described in
 [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 - `godot --headless --path . -- --smoke` → **OK** (plays the starter title)
-- `godot --headless --path . --script res://tests/run_tests.gd` → **115 tests,
-  115 passed** (core, audio, UI components, registry/contracts)
-- `uv run --project tools pytest -q` → **91 passed** (IR/condition parity, XP3,
+- `godot --headless --path . --script res://tests/run_tests.gd` → **116 tests,
+  116 passed** (core, audio, UI components, registry/contracts)
+- `uv run --project tools pytest -q` → **102 passed** (IR/condition parity, XP3,
   text tables, CLI, audit)
 - `uv run --project tools vnkit audit --root . --config res://game/title.tres`
   → `audit ok`

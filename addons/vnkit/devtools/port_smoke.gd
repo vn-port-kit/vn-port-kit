@@ -15,12 +15,26 @@ func run(config: VNConfig, ctx: VNContext, world: Node) -> void:
 	if not (cases is Dictionary) or cases.is_empty():
 		_finish(false, "empty or invalid checks file")
 		return
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--case="):
+			var selected := arg.trim_prefix("--case=")
+			if not cases.has(selected):
+				_finish(false, "unknown case: " + selected)
+				return
+			cases = {selected: cases[selected]}
 	if config.uses_ir():
 		_trace.attach(ctx)
 	elif world == null or not world.has_method("port_smoke"):
 		_finish(false, "missing port_smoke(input)")
 		return
 	for case_name in cases:
+		get_node("/root/VN").case_timeout.start(180.0)
+		if config.uses_ir():
+			ctx.runtime.hits.clear()
+			ctx.profile.reset_all()
+			for slot in ctx.save.slot_ids():
+				if FileAccess.file_exists(ctx.save.save_path(slot)):
+					ctx.save.delete_slot(slot)
 		await get_tree().process_frame
 		var case: Variant = cases[case_name]
 		if not (case is Dictionary) or not (case.get("input", {}) is Dictionary) or not (case.get("expect") is Dictionary) or case.expect.is_empty():
@@ -39,6 +53,8 @@ func run(config: VNConfig, ctx: VNContext, world: Node) -> void:
 		if error != "" or VNLog.error_count > 0:
 			_finish(false, "%s: %s (errors=%d)" % [case_name, error, VNLog.error_count])
 			return
+		var hits: Array = ctx.runtime.hits.keys() if config.uses_ir() else []
+		print("VNKit coverage: ", JSON.stringify({"case": case_name, "hits": hits}))
 		print("VNKit case OK: ", case_name)
 	if ctx != null and ctx.audio != null:
 		ctx.audio.stop_all()
@@ -68,7 +84,13 @@ func _play(ctx: VNContext, inputs: Dictionary, scripted: bool, record: bool) -> 
 		return {}
 	if record:
 		_trace.start()
-	if not ctx.flow.new_game():
+	if inputs.has("checkpoint"):
+		var checkpoint: Variant = inputs.checkpoint
+		if not (checkpoint is Dictionary) or not checkpoint.has_all(["script_id", "pc", "wait"]):
+			return {}
+		if not ctx.save.save_slot(1, checkpoint) or not ctx.flow.load_slot(1):
+			return {}
+	elif not ctx.flow.new_game():
 		return {}
 	var selected := 0
 	var plugin_frames := 0

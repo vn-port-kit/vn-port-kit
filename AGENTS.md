@@ -88,6 +88,26 @@ for evidence formats, examples and invalidation rules.
    cases. A mismatch suspends inference for that group. Expand checks, fix
    and retest. Use checkpoints and scripted inputs to reach late-game states.
 
+## Bound retries and preserve progress
+
+- Work toward a playable path first. Implement progression, failure, saves and
+  unlocks before polishing isolated effects. Keep unrelated redesigns, upscaling
+  and refactoring out of scope unless requested.
+- Use a focused test after a local edit. At a playable milestone run the
+  [preview workflow](docs/AGENT_WORKFLOW.md#iteration-and-release). Run full
+  verification and selected exports after the last relevant change. The full
+  port workflow already runs `scripts/verify.sh`.
+- Record the failed hypothesis, evidence and next action. After two attempts
+  with the same outcome and no new information, change approach or park that
+  item and continue independent work. Resume it when an input, hypothesis or
+  dependency changes. A measured improvement warrants continued iteration.
+- Keep a short checkpoint in the port notes at milestones and before handoff.
+  Include the last playable build, completed work, remaining IDs, blockers,
+  failed approaches and the next independent action. Reuse current evidence.
+  When every remaining item depends on unavailable inputs or environments,
+  provide the available build as partial and identify each gap. Never promote
+  a preview, inferred screenshot or untested target to release status.
+
 ## Translate text embedded in UI images
 
 For every translated port (A–D), inventory text baked into buttons, menus,
@@ -304,7 +324,7 @@ Before step 1, confirm translation languages as described above.
 ## Definition of done
 
 **A passing build, audit and smoke test alone cannot establish fidelity.**
-Keep fixing discrepancies until the original experience is verified. If a
+Resolve discrepancies while an actionable path remains. If a
 required screen, interaction or gameplay behavior is missing, approximated
 or unverified, report the port as partial and identify the remaining work.
 Document explicit user-approved changes separately from unresolved gaps.
@@ -352,8 +372,8 @@ Release checklist (apply service-specific checks where used):
 - [ ] The agent reviewed every image input before generative use and verified
       translated UI artwork, button states and language switching in the export.
 - [ ] `audit` has 0 errors; resolve all warnings or justify them in `game/PORT_NOTES.md`
-- [ ] `--smoke` passes from an exported macOS build; Windows export checked on a
-      non-Japanese locale when possible
+- [ ] Each requested target has an isolated native run and log bound to its
+      artifact digest. Include a non-Japanese Windows locale when targeting Windows.
 - [ ] all locales listed in `VNConfig.locales` are complete for scenario text;
       default UI strings translated
 - [ ] save/load/autosave/continue round-trip tested (including any plugin wait)

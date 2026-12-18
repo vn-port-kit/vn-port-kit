@@ -215,3 +215,31 @@ def test_custom_scene_modes_need_no_ir(tmp_path):
     errors = audit.audit_project(tmp_path).errors
     assert any("entry_scene" in e for e in errors)
     assert any("expect" in e for e in errors)
+
+
+def test_duplicate_case_and_divergent_launch_config(tmp_path):
+    _write_project(tmp_path)
+    with (tmp_path / "game/title.tres").open("a") as file:
+        file.write('checks_path = "res://game/checks.json"\n')
+    (tmp_path / "game/checks.json").write_text('{"a":{"expect":{"x":1}},"a":{"expect":{"x":2}}}')
+    (tmp_path / "project.godot").write_text('[vnkit]\nconfig_path="res://game/other.tres"')
+    errors = str(audit.audit_project(tmp_path).errors)
+    assert "duplicate" in errors and "config_path" in errors
+
+
+def test_locale_controls_and_empty_scene_table(tmp_path):
+    _write_project(tmp_path)
+    def put(locale, text):
+        (tmp_path / f"game/data/text/{locale}.json").write_text(json.dumps({"t_0001": text} if text else {}))
+    put("ja", r"\[br] [name] [var=a][w=300][b]A[/b][wc]")
+    put("ko", "[var=a][var=name][w=300][b]B[/b][wc]")
+    assert audit.audit_project(tmp_path).ok
+    for bad in ("short", "[name][var=a][w=300][b]B[wc]", "[name][var=a][wc][b]B[/b][w=300]"):
+        put("ko", bad)
+        assert "markup" in str(audit.audit_project(tmp_path).errors)
+    put("ko", "")
+    (tmp_path / "game/world.tscn").touch()
+    (tmp_path / "game/checks.json").write_text('{"a":{"expect":{"x":1}}}')
+    with (tmp_path / "game/title.tres").open("a") as file:
+        file.write('port_mode = "C"\nentry_scene = "res://game/world.tscn"\nchecks_path = "res://game/checks.json"\n')
+    assert "t_0001" in str(audit.audit_project(tmp_path).errors)

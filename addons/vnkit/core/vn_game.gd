@@ -9,6 +9,7 @@ extends Node
 ## Only this directory may be used for title-owned persistent data.
 var user_dir: String = "user://"
 var smoke: bool = false
+var case_timeout: Timer
 ## Active context. Mode D deliberately has none.
 var ctx: VNContext = null
 ## Loaded title configuration.
@@ -24,7 +25,12 @@ func _ready() -> void:
 		user_dir = "user://_vnkit_smoke/%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 		VNStorage.ensure_dir(user_dir)
 		# A broken scene, script error or hung coroutine must not leave CI waiting.
-		get_tree().create_timer(180.0, true, false, true).timeout.connect(_timeout)
+		case_timeout = Timer.new()
+		case_timeout.ignore_time_scale = true
+		case_timeout.one_shot = true
+		add_child(case_timeout)
+		case_timeout.timeout.connect(_timeout)
+		case_timeout.start(180.0)
 	if not boot() and smoke:
 		get_tree().quit(1)
 

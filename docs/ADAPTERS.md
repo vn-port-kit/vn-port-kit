@@ -115,6 +115,14 @@ extending the IR; extend IR only when a feature is reusable across titles.
 
 ## 4. Translation workbench
 
+The audit rejects duplicate JSON keys. It checks neutral markup nesting,
+variable counts and ordered control tags across translations. Variables may
+move and ruby readings may be translated. C checks all nonempty default
+table entries against every locale. D owns equivalent title-specific checks.
+In every mode, exercise language switching, inspect fallback text and validate
+image labels separately. Review changed source strings even if the ID stayed
+the same.
+
 `text export-csv` writes one sheet containing every key of every locale table:
 
 ```csv

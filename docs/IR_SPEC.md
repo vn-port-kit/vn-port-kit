@@ -109,7 +109,7 @@ Durations are seconds (adapters convert from milliseconds).
   warning and completes with `null` so scripts never hang.
 - If `var` is set and `result` is not `null`, `state.flags[var] = result`.
 - `plugin_completed(id, result)` is emitted afterwards.
-- Headless runs should complete plugins deterministically (for example with an `args.fallback` value).
+- Headless runs must drive the same plugin rules with deterministic inputs. A constant fallback cannot establish the outcome.
 
 ### Dialogue & text
 

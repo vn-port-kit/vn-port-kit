@@ -11,13 +11,14 @@ syntax used by `VNConfig` without depending on Godot.
 
 from __future__ import annotations
 
-import json
 import re
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import ir
+from . import ir, markup
+from .jsonio import loads
 
 DEFAULT_CONFIG = "res://game/title.tres"
 DEFAULT_UI_IDS_FILE = "addons/vnkit/contracts/vn_ui_ids.gd"
@@ -321,7 +322,7 @@ def _load_json(path: Path, errors: list[str], label: str) -> Any:
         errors.append(f"{label}: file not found: {path}")
         return None
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = loads(path.read_text(encoding="utf-8"))
         if value is None:
             errors.append(f"{label}: JSON root cannot be null")
         return value
@@ -456,6 +457,17 @@ def audit_project(root: str | Path, config_res: str = DEFAULT_CONFIG) -> AuditRe
             return [str(v) for v in value]
         return list(default)
 
+    project = root / "project.godot"
+    if config_path.resolve() == root / "game/title.tres" and project.is_file():
+        section = ""
+        for raw in project.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if line.startswith("["):
+                section = line
+            key, sep, value = line.partition("=")
+            if section == "[vnkit]" and sep and key.strip() == "config_path":
+                if value.partition(";")[0].strip() != f'"{DEFAULT_CONFIG}"':
+                    errors.append(f"project.godot: vnkit/config_path must match {DEFAULT_CONFIG}")
     mode = cfg_str("port_mode", "A")
     if mode not in ("A", "B", "C", "D"):
         errors.append(f"config.port_mode: unknown mode {mode!r}")
@@ -525,6 +537,25 @@ def audit_project(root: str | Path, config_res: str = DEFAULT_CONFIG) -> AuditRe
             sample = ", ".join(extra_keys[:5])
             more = "" if len(extra_keys) <= 5 else f" (+{len(extra_keys) - 5})"
             warnings.append(f"text[{locale}]: {len(extra_keys)} key(s) not in default locale: {sample}{more}")
+
+    for key, source in default_table.items():
+        try:
+            expected = markup.signature(source)
+        except ValueError as exc:
+            errors.append(f"text[{default_locale}] {key}: markup: {exc}")
+            continue
+        for locale, table in tables.items():
+            if locale == default_locale:
+                continue
+            if not table.get(key, "").strip():
+                if mode == "C" and source.strip():
+                    errors.append(f"text[{locale}]: missing or empty scene text id {key!r}")
+                continue
+            try:
+                if expected != markup.signature(table[key]):
+                    errors.append(f"text[{locale}] {key}: markup or variables differ from {default_locale}")
+            except ValueError as exc:
+                errors.append(f"text[{locale}] {key}: markup: {exc}")
 
     # Scripts: structural validation, cross-script targets, text/asset/speaker refs.
     scripts_dir = data_root / "scripts"
@@ -743,7 +774,8 @@ def check_fidelity(root: Path, report: AuditReport) -> None:
     from .port import check_coverage, inventory
 
     try:
-        source = inventory(root)
+        paths = []
+        source = inventory(root, paths=paths)
         if not source["files"]:
             raise ValueError("fidelity requires the original files")
         config = parse_tres_resource(root / "game/title.tres")
@@ -751,11 +783,17 @@ def check_fidelity(root: Path, report: AuditReport) -> None:
         if report.errors:
             return
         checks = _resource(root, config.get("checks_path"), ".json")
-        summary = evidence.review(root, source["revision"], checks)
+        summary = evidence.review(root, source["revision"], checks, paths=paths)
         report.stats.update(summary["counts"])
+        if summary["source_gaps"]:
+            report.errors.append(f"fidelity: source files or units unaccounted for: {summary['source_gap_examples']}")
+        if summary["direct_required"]:
+            report.errors.append("fidelity: declare and directly compare unique screens in source_index.direct")
+        if summary["platforms_pending"]:
+            report.errors.append(f"fidelity: native isolated runs pending for {summary['platforms_pending']}")
         if not summary["export_current"]:
             report.errors.append("fidelity: run the reviewed converter with --export for this project revision")
         if summary["examples_pending"]:
             report.errors.append(f"fidelity: missing, stale or incomplete evidence for {summary['examples_pending']}")
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         report.errors.append(f"fidelity: {exc}")

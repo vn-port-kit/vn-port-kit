@@ -6,16 +6,20 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 
-from . import audit, evidence
+from . import audit, evidence, proof
+from .jsonio import loads
 
 
-def inventory(root: Path) -> dict:
+def inventory(root: Path, hashes=None, *, paths=None) -> dict:
+    hashes = hashes or proof.Hashes()
     source = root / "original"
     digest = hashlib.sha256()
     extensions = Counter()
@@ -28,16 +32,16 @@ def inventory(root: Path) -> dict:
             raise ValueError(f"original contains a symlink: {name}")
         if not path.is_file():
             continue
-        with path.open("rb") as stream:
-            checksum = hashlib.file_digest(stream, "sha256")
-        digest.update(name.encode("utf-8") + b"\0" + checksum.digest())
+        digest.update(name.encode("utf-8") + b"\0" + bytes.fromhex(hashes(path)))
+        if paths is not None:
+            paths.append(name)
         extensions[path.suffix.lower() or "(none)"] += 1
         size += path.stat().st_size
     return {"revision": digest.hexdigest(), "files": sum(extensions.values()),
             "bytes": size, "extensions": dict(extensions)}
 
 
-def check_coverage(root: Path, revision: str, config: dict) -> list[str]:
+def check_coverage(root: Path, revision: str, config: dict, *, preview=False) -> list[str]:
     """Compare the original observations to converter mappings and observed cases."""
     errors: list[str] = []
     folder = root / "game"
@@ -57,13 +61,24 @@ def check_coverage(root: Path, revision: str, config: dict) -> list[str]:
     mapped = output.get("mapped")
     if not isinstance(expected, list) or not expected or not all(isinstance(k, str) and k.strip() for k in expected):
         return errors + ["source_index.units must list non-empty, stable source identifiers"]
+    proof.targets(source)
     if not isinstance(mapped, dict) or len(expected) != len(set(expected)):
         return errors + ["duplicate source IDs or missing coverage.mapped"]
     missing = set(expected) - mapped.keys()
     extra = mapped.keys() - set(expected)
+    if preview:
+        gaps = []
+        for key in ("unsupported", "unresolved"):
+            items = output.get(key)
+            if not isinstance(items, list) or not all(isinstance(u, str) for u in items):
+                return errors + [f"coverage.{key} must list unit IDs"]
+            gaps.extend(items)
+        if len(set(gaps)) != len(gaps) or set(gaps) != missing:
+            errors.append("preview must declare every unmapped unit exactly once")
+        missing = set()
     if missing or extra:
         errors.append(f"coverage: missing {len(missing)} {sorted(missing)[:8]}, extra {len(extra)} {sorted(extra)[:8]}")
-    if output.get("unsupported") != [] or output.get("unresolved") != []:
+    if not preview and (output.get("unsupported") != [] or output.get("unresolved") != []):
         errors.append("coverage: unsupported and unresolved must both be empty arrays")
     # Each mapping names a concrete, observable destination.
     targets = {"case:" + name for name in cases}
@@ -72,7 +87,7 @@ def check_coverage(root: Path, revision: str, config: dict) -> list[str]:
         if data is None:
             return errors + ["invalid data_root"]
         for file in (data / "scripts").glob("*.vns"):
-            for index, ins in enumerate(json.loads(file.read_text(encoding="utf-8"))["instructions"]):
+            for index, ins in enumerate(loads(file.read_text(encoding="utf-8"))["instructions"]):
                 targets.add(f"ir:{file.stem}:{index}")
                 for _, text_id in audit._referenced_texts(ins):
                     targets.add("text:" + text_id)
@@ -83,7 +98,7 @@ def check_coverage(root: Path, revision: str, config: dict) -> list[str]:
 
 
 def workflow(root: Path, converter: str | None = None, export: bool = False,
-             record: str | None = None) -> dict:
+             record: str | None = None, *, preview=False, case=None, idle_timeout=1800) -> dict:
     root = root.resolve()
     build = root / "build"
     build.mkdir(exist_ok=True)
@@ -91,6 +106,11 @@ def workflow(root: Path, converter: str | None = None, export: bool = False,
     log = build / "port-history.jsonl"
     result = {"ok": False, "stage": "inspect", "errors": [], "completed": [],
               "python": sys.version.split()[0], "tools": {k: shutil.which(k) for k in ("uv", "godot", "bash")}}
+
+    folder = build / "port"
+    cache_path = folder / "hashes.json"
+    interactive = not converter or preview
+    hashes = proof.Hashes(cache_path if interactive else None)
 
     def save():
         text = json.dumps(result, ensure_ascii=False)
@@ -106,25 +126,50 @@ def workflow(root: Path, converter: str | None = None, export: bool = False,
         save()
         path = root / result["log"]
         with path.open("w", encoding="utf-8") as stream:
-            run = subprocess.run(args, cwd=root, stdout=stream, stderr=subprocess.STDOUT,
-                                 env={**os.environ, "PORT_SOURCE_REVISION": result["source"]["revision"]})
+            env = {**os.environ, "PORT_SOURCE_REVISION": result["source"]["revision"],
+                   "PYTHONUNBUFFERED": "1", "PORT_TARGETS": " ".join(result["targets"]),
+                   "PORT_PREVIEW": "1" if preview else "0", "PORT_CASE": case or ""}
+            with subprocess.Popen(args, cwd=root, stdout=stream, stderr=subprocess.STDOUT,
+                                  env=env, start_new_session=os.name == "posix") as run:
+                try:
+                    stamp = path.stat().st_mtime_ns
+                    deadline = time.monotonic() + idle_timeout
+                    while True:
+                        try:
+                            run.wait(timeout=min(5, max(0, deadline - time.monotonic())))
+                            break
+                        except subprocess.TimeoutExpired:
+                            current = path.stat().st_mtime_ns
+                            if current != stamp:
+                                deadline = time.monotonic() + idle_timeout
+                                stamp = current
+                            elif time.monotonic() >= deadline:
+                                raise ValueError(f"{stage}: no log progress for {idle_timeout}s, inspect {path}")
+                finally:
+                    if run.poll() is None:
+                        if os.name == "posix":
+                            os.killpg(run.pid, signal.SIGKILL)
+                        else:
+                            run.kill()
         if run.returncode:
             raise ValueError(f"{stage} exited {run.returncode}, inspect {result['log']}")
         result["completed"].append(stage)
 
     try:
+        if idle_timeout <= 0 or (case is not None and (not preview or not case)) or (preview and not converter):
+            raise ValueError("use --preview with --converter, --case only for previews and a positive idle timeout")
         if not (root / "project.godot").is_file():
             raise ValueError("expected project.godot at root")
         if result["tools"]["godot"]:
             result["godot"] = subprocess.check_output(["godot", "--version"], text=True, timeout=15).strip()
-        result["source"] = inventory(root)
+        paths = []
+        result["source"] = inventory(root, hashes, paths=paths)
         if not result["source"]["files"]:
             result["stage"] = "needs_original"
             raise ValueError("Place original game files under original/ before porting.")
         result["completed"].append("inspect")
         revision = result["source"]["revision"]
-        folder = build / "port"
-        evidence.write(folder / "inventory.json", result["source"])
+        evidence.write(folder / "inventory.json", {**result["source"], "paths": paths})
         (folder / ".gdignore").touch(exist_ok=True)
         config_path = root / "game/title.tres"
         if not converter:
@@ -134,7 +179,7 @@ def workflow(root: Path, converter: str | None = None, export: bool = False,
             checks = audit._resource(root, config.get("checks_path"), ".json")
             result["stage"] = "evidence"
             result["evidence"] = evidence.review(root, revision, checks, root / record if record else None,
-                                                 save=True)
+                                                 save=True, hashes=hashes, paths=paths)
             result.update(ok=True, stage="inspected")
             return result
         if record:
@@ -149,9 +194,11 @@ def workflow(root: Path, converter: str | None = None, export: bool = False,
         if checks is None:
             raise ValueError("record source observations in checks_path before converting")
         baseline = {p: p.read_bytes() for p in (root / "game/source_index.json", checks)}
-        source_index = json.loads(baseline[root / "game/source_index.json"])
+        source_index = loads(baseline[root / "game/source_index.json"])
         if not isinstance(source_index, dict) or source_index.get("revision") != result["source"]["revision"]:
             raise ValueError("inspect changed source before updating source_index and checks")
+        result["targets"] = proof.targets(source_index)
+        evidence._groups(source_index)
         missing = [key for key, value in result["tools"].items() if not value]
         if missing:
             raise ValueError(f"missing dependencies: {missing}")
@@ -162,7 +209,7 @@ def workflow(root: Path, converter: str | None = None, export: bool = False,
             raise ValueError("converter changed source_index or checks. Restore independently gathered observations")
         if audit.parse_tres_resource(config_path).get("checks_path") != config["checks_path"]:
             raise ValueError("converter changed checks_path")
-        if inventory(root) != result["source"]:
+        if inventory(root, hashes if preview else None) != result["source"]:
             raise ValueError("original input changed during conversion")
         result["stage"] = "audit"
         result.pop("log", None)
@@ -174,20 +221,34 @@ def workflow(root: Path, converter: str | None = None, export: bool = False,
         result["mode"] = config.get("port_mode", "A")
         result["completed"].append("audit")
         result["stage"] = "coverage"
-        result["errors"] = check_coverage(root, result["source"]["revision"], config)
+        result["errors"] = check_coverage(root, revision, config, preview=preview)
         if result["errors"]:
             return result
         result["completed"].append("coverage")
+        if preview:
+            coverage = evidence._read(root / "game/coverage.json")
+            result["remaining"] = {k: coverage[k] for k in ("unsupported", "unresolved")}
+            execute("preview", ["bash", "scripts/preview.sh"])
+            if export:
+                execute("preview-export", ["bash", "scripts/export.sh"])
+            result.update(ok=True, stage="previewed", release_ready=False)
+            return result
         execute("verify", ["bash", "scripts/verify.sh"])
         if export:
             execute("export", ["bash", "scripts/export.sh"])
         result["stage"] = "evidence"
-        result["evidence"] = evidence.review(root, revision, checks, save=True, completed_export=export)
+        result["evidence"] = evidence.review(root, revision, checks, save=True, completed_export=export,
+                                             hashes=hashes, paths=paths)
         result.update(ok=True, stage="exported" if export else "verified")
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         result["errors"].append(str(exc))
     finally:
+        if result["ok"]:
+            evidence.write(cache_path, hashes.records)
         result["next_action"] = {
+            "previewed": "resolve_remaining_units_then_run_full_workflow",
+            "preview": "inspect_preview_log_and_fix",
+            "preview-export": "inspect_preview_export_log_and_fix",
             "needs_original": "request_original_files",
             "inspected": "reuse_current_research_and_resolve_missing_evidence",
             "evidence": "check_evidence_files_and_revision",
@@ -201,6 +262,8 @@ def workflow(root: Path, converter: str | None = None, export: bool = False,
         }.get(result["stage"], "check_environment_and_input")
         if result.get("evidence", {}).get("complete"):
             result["next_action"] = "run_fidelity_audit_and_confirm_target_platform_behavior"
+        elif result.get("evidence", {}).get("source_gaps"):
+            result["next_action"] = "reconcile_original_files_with_source_index"
         elif result["stage"] == "exported":
             result["next_action"] = "compare_export_and_record_missing_evidence"
         save()

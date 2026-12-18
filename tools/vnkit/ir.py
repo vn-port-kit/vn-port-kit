@@ -11,6 +11,8 @@ import re
 from pathlib import Path
 from typing import Any, Iterable
 
+from .jsonio import loads
+
 IR_VERSION = 1
 
 OPS: tuple[str, ...] = (
@@ -224,7 +226,7 @@ def write_script(path: Path, script_id: str, instructions: Iterable[dict[str, An
 
 def load_script(path: Path) -> dict[str, Any]:
     """Loads a `.vns` document."""
-    return json.loads(path.read_text(encoding="utf-8"))
+    return loads(path.read_text(encoding="utf-8"))
 
 
 def validate_document(doc: Any) -> list[str]:

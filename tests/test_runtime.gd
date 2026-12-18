@@ -508,3 +508,24 @@ func test_failed_jump_never_signals_a_successful_ending() -> void:
 	assert_false(rt.is_active())
 	assert_ne(rt.state_id, VNRuntime.State.FINISHED)
 	assert_true(endings.is_empty())
+
+
+func test_execution_hits_exclude_hidden_text_and_unreached_instructions() -> void:
+	_make_env()
+	env.write_script("main", [
+		{"op": "label", "name": "start"},
+		{"op": "choice", "options": [
+			{"text": "t_hello", "target": "end"},
+			{"text": "t_bye", "target": "end", "cond": "false"},
+		]},
+		{"op": "say", "text": "t_bye"},
+		{"op": "label", "name": "end"},
+		{"op": "end"},
+	])
+	env.ctx.strict_checks = true
+	assert_true(rt.start("main", "start"))
+	assert_true(rt.send_intent(&"choice_selected", {"index": 0}))
+	assert_true(rt.hits.has("ir:main:1"))
+	assert_true(rt.hits.has("text:t_hello"))
+	assert_false(rt.hits.has("text:t_bye"))
+	assert_false(rt.hits.has("ir:main:2"))

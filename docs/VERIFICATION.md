@@ -41,7 +41,7 @@ godot --headless --path . --import
 godot --headless --path . --script res://tests/run_tests.gd
 ```
 
-Result: **115 tests, 115 passed, 0 failed**. Tests are self-contained
+Result: **116 tests, 116 passed, 0 failed**. Tests are self-contained
 synthetic fixtures (`tests/helpers.gd`); none depend on a demo title.
 
 | File | Covers |
@@ -67,9 +67,9 @@ uv sync --project tools
 uv run --project tools pytest -q
 ```
 
-Result: **91 passed** with Godot on PATH. This includes temporary projects for A–D,
+Result: **102 passed** with Godot on PATH. This includes temporary projects for A–D,
 negative smoke cases, a two-route plugin story and shop save/load checks.
-Without Godot the seven engine fixtures are skipped in the Python job.
+Without Godot the eight engine fixtures are skipped in the Python job.
 The Linux Godot job runs these fixtures separately.
 
 | File | Covers |
@@ -112,8 +112,8 @@ unzip -q build/macos/VNPortKit.zip -d build/macos/app
 # VNKit smoke test: OK (1 cases)   exit code 0
 ```
 
-Windows runtime testing is done by CI's Windows GDScript test job; the exported
-Windows binary itself should be smoke-tested on Windows for release. Record any
+CI runs the exported Windows binary in a separate Windows job. Each port
+still needs native platform reports for its own artifact hashes. Record
 compatibility-layer observations separately.
 
 ## 7. Continuous integration
@@ -128,6 +128,8 @@ compatibility-layer observations separately.
 - **Export** on `macos-latest`: installs Godot 4.7.2 + export templates, exports
   macOS and Windows builds, smoke-tests the exported macOS app headlessly and
   uploads both artifacts
+- **Packaged Windows smoke** on `windows-latest` downloads the EXE and runs
+  the embedded game with no game sources or editor installation required.
 
 ## 8. Known limitations verified
 

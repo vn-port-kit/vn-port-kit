@@ -8,6 +8,9 @@ from collections import Counter
 from functools import cache
 from pathlib import Path
 
+from . import proof
+from .jsonio import loads
+
 DIRECT = "VERIFIED_DIRECT"
 AUTO = "VERIFIED_AUTOMATED"
 BY_TYPE = "VERIFIED_BY_TYPE"
@@ -23,26 +26,16 @@ def write(path: Path, data: dict) -> None:
 
 
 def _read(path: Path) -> dict:
-    obj = json.loads(path.read_text(encoding="utf-8"))
+    obj = loads(path.read_text(encoding="utf-8"))
     if not isinstance(obj, dict):
         raise ValueError(f"expected an object in {path}")
     return obj
 
 
-def _digest(path: Path) -> str:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def build_digest(root: Path, exported: bool) -> str:
-    """Bind successful checks to their actual project inputs, including C/D assets."""
+def build_digest(root: Path, artifacts: dict, hashes) -> str:
+    """Bind successful checks to the actual project inputs, outputs and environment."""
     files = [root / name for name in ("project.godot", "export_presets.cfg", "build/port-verify.log")]
-    if exported:
-        for name in ("build/macos/VNPortKit.zip", "build/windows/VNPortKit.exe"):
-            artifact = root / name
-            if not artifact.is_file() or not artifact.stat().st_size:
-                return ""
-            files.append(artifact)
+    files.extend(root / proof.ARTIFACTS[name] for name in artifacts)
     files.extend((root / "tools").glob("*.py"))
     files.extend(root / "tools" / name for name in ("pyproject.toml", "uv.lock"))
     for folder in ("addons", "game", "scripts", "tests", "tools/vnkit", "tools/tests"):
@@ -52,23 +45,30 @@ def build_digest(root: Path, exported: bool) -> str:
         if path.name in (".DS_Store", "PORT_NOTES.md") or "__pycache__" in path.parts:
             continue
         if path.is_file():
-            digest.update(path.relative_to(root).as_posix().encode() + b"\0" + bytes.fromhex(_digest(path)))
+            digest.update(path.relative_to(root).as_posix().encode() + b"\0" + bytes.fromhex(hashes(path)))
     return digest.hexdigest()
 
 
-def _run_status(root: Path, revision: str, completed_export: bool | None) -> tuple[bool, bool]:
+def _run_status(root, revision, completed_export, selected, hashes):
     run = root / "build/port/run.json"
-    if completed_export is not None:
-        digest = build_digest(root, completed_export)
-        if not digest:
-            raise ValueError("missing or empty macOS or Windows export")
-        write(run, {"revision": revision, "digest": digest, "exported": completed_export})
-        return True, completed_export
     receipt = _read(run) if run.is_file() else {}
-    built = receipt.get("exported") is True
-    passed = (receipt.get("revision") == revision and bool(receipt.get("digest"))
-              and receipt["digest"] == build_digest(root, built))
-    return passed, passed and built
+    if completed_export is None and receipt.get("revision") != revision:
+        return False, {}, None
+    built = receipt.get("exported") if completed_export is None else completed_export
+    artifacts = {}
+    if built:
+        for target in selected:
+            path = root / proof.ARTIFACTS[target]
+            if not path.is_file() or not path.stat().st_size:
+                if completed_export:
+                    raise ValueError(f"missing or empty {target} export")
+                return False, {}, None
+            artifacts[target] = hashes(path)
+    actual = {"revision": revision, "digest": build_digest(root, artifacts, hashes),
+              "environment": proof.environment(artifacts), "exported": built, "artifacts": artifacts}
+    if completed_export is None and actual != receipt:
+        return False, {}, None
+    return True, artifacts, actual
 
 
 def _name(value) -> bool:
@@ -94,8 +94,9 @@ def _groups(index: dict) -> tuple[set, dict, set]:
 
 
 def review(root: Path, revision: str, checks: Path | None = None, batch: Path | None = None,
-           *, save: bool = False, completed_export: bool | None = None) -> dict:
+           *, save: bool = False, completed_export: bool | None = None, hashes=None, paths=None) -> dict:
     """Apply only explicitly submitted observations. Never refresh stale records on read."""
+    hashes = hashes or proof.Hashes()
     folder = root / "build/port"
     ledger = folder / "records.json"
     records = _read(ledger) if ledger.is_file() else {}
@@ -114,7 +115,7 @@ def review(root: Path, revision: str, checks: Path | None = None, batch: Path | 
             raise ValueError(f"missing or external evidence file: {name}")
         if not path.stat().st_size:
             raise ValueError(f"empty evidence file: {name}")
-        return _digest(path)
+        return hashes(path)
 
     def snapshot(names):
         if not _names(names) or not names:
@@ -129,10 +130,13 @@ def review(root: Path, revision: str, checks: Path | None = None, batch: Path | 
             return False
 
     incoming = _read(batch) if batch else {"revision": revision}
-    if incoming.get("revision") != revision or incoming.keys() - {"revision", "research", "units"}:
+    if incoming.get("revision") != revision or incoming.keys() - {"revision", "research", "units", "platforms"}:
         raise ValueError("record requires current revision and research and/or units")
+    platforms = incoming.get("platforms", {})
     additions, updates = incoming.get("research", {}), incoming.get("units", {})
-    if not isinstance(additions, dict) or not isinstance(updates, dict) or (batch and not (additions or updates)):
+    if not isinstance(additions, dict) or not isinstance(updates, dict) or not isinstance(platforms, dict):
+        raise ValueError("invalid record batch")
+    if batch and not (additions or updates or platforms):
         raise ValueError("invalid or empty record batch")
     for key, files in additions.items():
         if not _name(key):
@@ -144,10 +148,27 @@ def review(root: Path, revision: str, checks: Path | None = None, batch: Path | 
     index = _read(game / "source_index.json") if (game / "source_index.json").is_file() else {}
     ready = index.get("revision") == revision
     ids, types, direct = _groups(index) if ready else (set(), {}, set())
+    source_gaps = proof.source_gaps(index, paths or [], ids) if ready else []
     if updates.keys() - ids:
         raise ValueError("unknown unit or stale source_index revision")
-    passed, exported = _run_status(root, revision, completed_export)
-    cases = _read(checks) if passed and checks and checks.is_file() else {}
+    selected = proof.targets(index) if ready else []
+    passed, artifacts, receipt = _run_status(root, revision, completed_export, selected, hashes)
+    exported = bool(artifacts)
+    cases = _read(checks) if ready and checks and checks.is_file() else {}
+    observed = proof.observed(root / "build/port-verify.log", cases) if passed else {}
+    reports = records.setdefault("platforms", {})
+    if not isinstance(reports, dict) or not all(isinstance(v, dict) for v in reports.values()):
+        raise ValueError("invalid platform records")
+    for target, name in platforms.items():
+        if target not in artifacts or not _name(name):
+            raise ValueError(f"{target}: need current export and platform report")
+        fingerprint(name)
+        log = proof.platform_run(_read(root / name), target, artifacts[target])
+        if log == name:
+            raise ValueError("supply separate platform test log")
+        reports[target] = {"sha256": artifacts[target], "files": snapshot([name, log])}
+    pending = [t for t in selected if t not in artifacts or reports.get(t, {}).get("sha256") != artifacts[t]
+               or not current(reports[t].get("files"))]
     coverage = _read(game / "coverage.json") if ids and (game / "coverage.json").is_file() else {}
     mapped = coverage.get("mapped", {})
     if not isinstance(mapped, dict) or coverage.get("revision") != revision:
@@ -156,6 +177,10 @@ def review(root: Path, revision: str, checks: Path | None = None, batch: Path | 
     @cache
     def case_digest(name):
         return hashlib.sha256(json.dumps(cases[name], sort_keys=True).encode()).hexdigest()
+
+    def related_case(unit):
+        target = mapped.get(unit)
+        return target[5:] if isinstance(target, str) and target.startswith("case:") else None
 
     def binding(unit):
         return [mapped.get(unit), types.get(unit), unit in direct]
@@ -172,15 +197,23 @@ def review(root: Path, revision: str, checks: Path | None = None, batch: Path | 
                 raise ValueError(f"{unit}: need current export and reusable original reference")
             if not _name(comparison) or comparison in research[ref] or not _names(deps) or not deps:
                 raise ValueError(f"{unit}: supply separate comparison file and implementation dependencies")
-            common = ["project.godot", "game/title.tres", "export_presets.cfg", checks.relative_to(root).as_posix()]
-            row.update(reference=ref, files=snapshot([comparison, *deps, *common]), original=research[ref])
+            fingerprint(comparison)
+            doc = _read(root / comparison)
+            actual = proof.comparison(doc, unit, research[ref], selected)
+            if comparison == actual:
+                raise ValueError(f"{unit}: comparison needs a separate export capture")
+            common = ["project.godot", "game/title.tres", "export_presets.cfg"]
+            case = related_case(unit)
+            row.update(reference=ref, files=snapshot([comparison, actual, *deps, *common]),
+                       original=research[ref], platform=doc["platform"],
+                       expect=case_digest(case) if case else None)
         elif status == AUTO:
             case = entry.get("case")
             if not _name(case) or case not in cases:
                 raise ValueError(f"{unit}: need a passing named case")
             target = mapped.get(unit)
-            if isinstance(target, str) and target.startswith("case:") and target != "case:" + case:
-                raise ValueError(f"{unit}: named case differs from converter mapping")
+            if target not in observed.get(case, set()):
+                raise ValueError(f"{unit}: case {case!r} did not execute {target!r}")
             row.update(case=case, expect=case_digest(case))
         elif status == BY_TYPE:
             rep = entry.get("representative")
@@ -196,6 +229,7 @@ def review(root: Path, revision: str, checks: Path | None = None, batch: Path | 
         rows[unit] = row
 
     results = {}
+    reasons = {}
     for unit in sorted(ids):
         entry = rows.get(unit, {})
         if not isinstance(entry, dict):
@@ -204,37 +238,76 @@ def review(root: Path, revision: str, checks: Path | None = None, batch: Path | 
         valid = entry.get("binding") == binding(unit) and unit in mapped
         if status == DIRECT:
             ref = entry.get("reference")
+            if valid:
+                if ref not in reusable or research.get(ref) != entry.get("original"):
+                    reasons[unit] = "original reference changed"
+                elif isinstance(entry.get("files"), dict):
+                    stale = [f for f, value in entry["files"].items() if not current({f: value})]
+                    if stale:
+                        reasons[unit] = "changed or missing: " + ", ".join(stale[:5])
             valid = (valid and _name(ref) and ref in reusable and research[ref] == entry.get("original")
-                     and current(entry.get("files")))
+                     and entry.get("platform") in selected and current(entry.get("files")))
+            case = related_case(unit)
+            if case:
+                valid = valid and case in cases and case_digest(case) == entry.get("expect")
         elif status == AUTO:
             case = entry.get("case")
-            valid = valid and _name(case) and case in cases and case_digest(case) == entry.get("expect")
+            valid = (valid and _name(case) and mapped[unit] in observed.get(case, set())
+                     and case_digest(case) == entry.get("expect"))
         elif status not in (*OPEN, BY_TYPE):
             raise ValueError(f"{unit}: invalid evidence status")
         if status not in OPEN and (not valid or (unit in direct and status != DIRECT)):
+            reasons.setdefault(unit, "recheck mapping, case, observed hits or build" if status == AUTO
+                               else "comparison inputs, mapped expectation or source binding changed")
             status = "UNVERIFIED"
         results[unit] = status
 
-    _resolve_types(results, types, rows)
+    # A whole case may only substantiate one automatic claim. Use specific
+    # executed IR/text targets for additional facts from the same walkthrough.
+    claims = Counter(mapped[u] for u, status in results.items() if status == AUTO and related_case(u))
+    for unit, status in results.items():
+        if status == AUTO and claims[mapped[unit]] > 1:
+            results[unit] = "UNVERIFIED"
+            reasons[unit] = "multiple automatic claims for " + mapped[unit]
+    _resolve_types(results, types, rows, index.get("samples", {}))
     counts = Counter(results.values())
     gaps = [unit for unit, status in results.items() if status in OPEN]
     summary = {"revision": revision, "source_index_current": ready, "checks_current": passed,
                "export_current": exported, "reusable": sorted(reusable), "stale": sorted(research.keys() - reusable),
                "counts": {s: counts[s] for s in STATUSES}, "examples_pending": gaps[:10],
-               "complete": bool(exported and ids and not gaps)}
+               "artifacts": artifacts, "platforms_pending": pending, "direct_required": not direct,
+               "source_gaps": len(source_gaps), "source_gap_examples": source_gaps[:10],
+               "complete": bool(exported and direct and not gaps and not pending and not source_gaps)}
     if batch:
         write(ledger, records)
     if save:
         write(folder / "verification_coverage.json", {**summary, "units": results})
-        write(folder / "unresolved_issues.json", {u: rows.get(u, {}).get("reason", "missing or stale evidence")
-                                                 for u in gaps})
+        for unit in gaps:
+            row = rows.get(unit, {})
+            if row.get("status") == BY_TYPE:
+                reasons.setdefault(unit, "check group rationale, normal and boundary samples, representative and open units")
+            reasons.setdefault(unit, row.get("reason", "missing evidence"))
+        write(folder / "unresolved_issues.json", reasons)
+    if completed_export is not None:
+        write(folder / "run.json", receipt)
     return summary
 
 
-def _resolve_types(results: dict, types: dict, rows: dict) -> None:
+def _resolve_types(results: dict, types: dict, rows: dict, samples: dict) -> None:
     # Resolve all links against first-hand evidence only. A counterexample
     # suspends inference for the whole variant until it has been investigated.
     invalid = {types[u] for u, s in results.items() if u in types and s in OPEN}
+    if not isinstance(samples, dict):
+        raise ValueError("source_index.samples must be an object")
+    for group in set(types.values()):
+        sample = samples.get(group, {})
+        if not isinstance(sample, dict) or not _name(sample.get("rationale")):
+            invalid.add(group)
+            continue
+        normal, edge = sample.get("normal"), sample.get("boundary")
+        if (normal == edge or any(not _name(u) or types.get(u) != group or results.get(u) not in (DIRECT, AUTO)
+                                  for u in (normal, edge))):
+            invalid.add(group)
     for unit, status in results.items():
         if status == BY_TYPE:
             rep = rows[unit].get("representative")

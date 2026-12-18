@@ -127,9 +127,9 @@ scripts/             verify.sh, export.sh
 [docs/VERIFICATION.md](docs/VERIFICATION.md) 참고.
 
 - `godot --headless --path . -- --smoke` → **OK** (스타터 타이틀 자동 플레이)
-- `godot --headless --path . --script res://tests/run_tests.gd` → **115 tests,
-  115 passed** (코어, 오디오, UI 컴포넌트, 레지스트리/계약)
-- `uv run --project tools pytest -q` → **91 passed** (IR/조건 파리티, XP3,
+- `godot --headless --path . --script res://tests/run_tests.gd` → **116 tests,
+  116 passed** (코어, 오디오, UI 컴포넌트, 레지스트리/계약)
+- `uv run --project tools pytest -q` → **102 passed** (IR/조건 파리티, XP3,
   텍스트 표, CLI, audit)
 - `uv run --project tools vnkit audit --root . --config res://game/title.tres`
   → `audit ok`

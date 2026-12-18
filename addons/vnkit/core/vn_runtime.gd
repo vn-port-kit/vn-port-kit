@@ -25,6 +25,9 @@ var state_id: int = State.IDLE
 ## Options of the currently displayed choice (empty unless waiting for a choice).
 var choice_items: Array[VNChoiceItem] = []
 
+## Unique targets reached by the current strict smoke case, including visible choices.
+var hits: Dictionary = {}
+
 var _stepping: bool = false
 var _waiting_pc: int = -1
 var _timer_remaining: float = 0.0
@@ -279,6 +282,8 @@ func _run() -> void:
 		var pc: int = state.pc
 		var ins: Dictionary = current_script.instructions[pc]
 		state.pc = pc + 1
+		if ctx.strict_checks:
+			hits["ir:%s:%d" % [state.script_id, pc]] = true
 		_execute(ins, pc)
 	_stepping = false
 
@@ -329,6 +334,8 @@ func _execute(ins: Dictionary, pc: int) -> void:
 			state.wait = {"kind": "timer", "pc": pc, "remaining": _timer_remaining}
 		"chapter":
 			var text_id: String = str(ins.get("text", ""))
+			if ctx.strict_checks:
+				hits["text:" + text_id] = true
 			state.chapter = text_id
 			var title: String = VNText.plain_text(VNText.resolve(ctx.loc.text(text_id), ctx.variables()))
 			ctx.bus.chapter_changed.emit(text_id, title)
@@ -403,6 +410,8 @@ func _execute(ins: Dictionary, pc: int) -> void:
 
 func _begin_say(ins: Dictionary, pc: int) -> void:
 	var line: VNSayLine = build_say_line(ins)
+	if ctx.strict_checks:
+		hits["text:" + line.text_id] = true
 	state.add_backlog(line.speaker_id, line.text_id)
 	ctx.bus.backlog_changed.emit()
 	state_id = State.WAIT_INPUT
@@ -455,6 +464,11 @@ func _begin_choice(ins: Dictionary, pc: int) -> void:
 	var prompt_id: String = str(ins.get("prompt", ""))
 	if prompt_id != "":
 		prompt = VNText.plain_text(VNText.resolve(ctx.loc.text(prompt_id), ctx.variables()))
+	if ctx.strict_checks:
+		for item in items:
+			hits["text:" + item.text_id] = true
+		if prompt_id != "":
+			hits["text:" + prompt_id] = true
 	ctx.bus.choices_requested.emit(prompt, items.duplicate())
 
 
