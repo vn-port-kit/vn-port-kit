@@ -66,16 +66,18 @@ Choices, Save/Load, Config, Backlog, Gallery/Extras):
     via `VNSettingsBinder` so config sliders/toggles apply immediately.
   - For dynamic viewport switching (e.g. in-window `1280×720` ↔ out-of-window
     dialogue `1280×900`), use `VNViewportLayout` so overlays/dialogs stay framed.
-- **AI-First UI Asset Generation & Localization (`image-cli`)**:
-  - **Use `image-cli` first** whenever creating missing UI icons, port-added
-    buttons/plates, or replacing baked Japanese text in original UI atlases.
-    Avoid drawing crude placeholder icons or text overlays with PIL when
-    `image-cli` can generate cohesive artwork matching the original style.
+- **AI UI Asset Generation & Localization (`image-cli` always, NSFW-free)**:
+  - **Always use `image-cli`** whenever creating missing UI icons, port-added
+    buttons/plates, or replacing baked text in original UI atlases. Use
+    PIL/code strictly for mechanical pre/post-processing (cropping, resizing,
+    alpha-mask restoration, atlas reassembly).
   - Use the deterministic crop/reassemble pipeline around `image-cli`:
-    1. `vnkit ui slice-regions` to crop target label/button boxes from the
-       original atlas.
-    2. Visually inspect every crop with `read_file` before calling `image-cli`.
-    3. Generate/edit localized crops or icons via `image-cli`.
+    1. `vnkit ui slice-regions` to isolate clean UI-only label/button crops
+       from the original atlas.
+    2. Visually inspect every crop with `read_file` before calling `image-cli`
+       to guarantee zero NSFW or sensitive artwork leaks into provider requests.
+    3. Generate/edit localized crops or icons via `image-cli` (keep prompts and
+       inputs reproducible).
     4. `vnkit ui reassemble` (with `preserve_alpha_mask: true` where needed) to
        paste crops back at exact original atlas dimensions.
     5. Verify with `vnkit ui check` and `vnkit ui sheet --include-diff`.
