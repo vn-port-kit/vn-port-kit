@@ -8,6 +8,7 @@ extends RefCounted
 var tree: SceneTree
 var user_dir: String = "user://"
 var capture_dir: String = ""
+var capture_only: bool = false
 var case_filter: String = ""
 
 var passed_cases: Array[String] = []
@@ -17,12 +18,30 @@ var captures: Array[Dictionary] = []
 var _heartbeat_cb: Callable = Callable()
 
 
-func setup(p_tree: SceneTree, p_user_dir: String, p_capture_dir: String, p_case_filter: String, p_heartbeat_cb: Callable) -> void:
+func setup(p_tree: SceneTree, p_user_dir: String, p_capture_dir: String, p_case_filter: String, p_heartbeat_cb: Callable, p_capture_only: bool = false) -> void:
 	tree = p_tree
 	user_dir = p_user_dir
 	capture_dir = p_capture_dir
+	capture_only = p_capture_only
 	case_filter = p_case_filter
 	_heartbeat_cb = p_heartbeat_cb
+
+
+## Returns `true` when running under the headless Dummy display server
+## (where GUI mouse/keyboard pointer routing is unavailable).
+func is_headless() -> bool:
+	return DisplayServer.get_name() == "headless"
+
+
+## Returns `true` when `--capture-dir` is active (windowed GPU capture run).
+func is_capture_mode() -> bool:
+	return capture_dir != ""
+
+
+## Returns `true` when launched with `--capture-only` (e.g. `scripts/capture.sh --fast`).
+## Games can skip heavy non-visual regression loops and run only screenshot paths.
+func is_capture_only() -> bool:
+	return capture_only
 
 
 ## Returns `true` when [param case_name] should run (respects `--case=<name>`).
@@ -103,16 +122,13 @@ func wait_seconds(seconds: float) -> void:
 
 
 ## Polls [param predicate] every [param poll_frames] frames until it returns `true`
-## or [param timeout_sec] elapses. Records a failure and returns `false` on timeout.
-func wait_until(predicate: Callable, timeout_sec: float = 5.0, message: String = "", poll_frames: int = 1) -> bool:
+## or [param timeout_sec] elapses. Unlike [method wait_until], this does NOT record
+## a failure on timeout, making it suitable for retry loops and soft waits.
+func poll_until(predicate: Callable, timeout_sec: float = 5.0, poll_frames: int = 1) -> bool:
 	if not predicate.is_valid():
-		fail("wait_until: invalid predicate")
 		return false
 	if tree == null:
-		var ok_now: bool = bool(predicate.call())
-		if not ok_now:
-			fail(message if message != "" else "wait_until: predicate false without SceneTree")
-		return ok_now
+		return bool(predicate.call())
 	heartbeat()
 	var timeout_ms: int = maxi(0, int(round(timeout_sec * 1000.0)))
 	var deadline: int = Time.get_ticks_msec() + timeout_ms
@@ -123,7 +139,6 @@ func wait_until(predicate: Callable, timeout_sec: float = 5.0, message: String =
 			return true
 		var now: int = Time.get_ticks_msec()
 		if now >= deadline:
-			fail(message if message != "" else "wait_until timed out after %.2fs" % timeout_sec)
 			return false
 		if now - last_beat >= 1000:
 			heartbeat()
@@ -131,6 +146,18 @@ func wait_until(predicate: Callable, timeout_sec: float = 5.0, message: String =
 		for _i in range(step):
 			await tree.process_frame
 	return false
+
+
+## Polls [param predicate] every [param poll_frames] frames until it returns `true`
+## or [param timeout_sec] elapses. Records a failure and returns `false` on timeout.
+func wait_until(predicate: Callable, timeout_sec: float = 5.0, message: String = "", poll_frames: int = 1) -> bool:
+	if not predicate.is_valid():
+		fail("wait_until: invalid predicate")
+		return false
+	var ok: bool = await poll_until(predicate, timeout_sec, poll_frames)
+	if not ok:
+		fail(message if message != "" else "wait_until timed out after %.2fs" % timeout_sec)
+	return ok
 
 
 ## Waits until [param predicate] becomes `true`, then captures `<capture_dir>/<name>.png`.
@@ -193,6 +220,30 @@ func click(position: Vector2, button: MouseButton = MOUSE_BUTTON_LEFT, hold_fram
 	up.pressed = false
 	Input.parse_input_event(up)
 	await wait_frames(1)
+
+
+## Clicks [param position] up to [param retries] times until [param predicate]
+## returns `true` (useful in windowed GPU captures where an OS focus change can
+## drop an individual synthetic click). Returns `true` when [param predicate]
+## succeeds, `false` otherwise without recording a failure.
+func click_until(
+	position: Vector2,
+	predicate: Callable,
+	retries: int = 3,
+	wait_sec: float = 1.0,
+	button: MouseButton = MOUSE_BUTTON_LEFT,
+	hold_frames: int = 1,
+) -> bool:
+	if not predicate.is_valid():
+		return false
+	var attempts: int = maxi(1, retries)
+	for _i in range(attempts):
+		if bool(predicate.call()):
+			return true
+		await click(position, button, hold_frames)
+		if await poll_until(predicate, wait_sec):
+			return true
+	return bool(predicate.call())
 
 
 ## Captures the live GPU viewport to `<capture_dir>/<name>.png` when launched

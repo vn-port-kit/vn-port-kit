@@ -3,13 +3,14 @@
 # by running `port_smoke(runner)` in a windowed OpenGL3 Godot process.
 #
 # Usage:
-#   ./scripts/capture.sh [--out build/captures] [--case <name>] [--exported]
+#   ./scripts/capture.sh [--out build/captures] [--case <name>] [--fast|--capture-only] [--exported]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 OUT="build/captures"
 CASE_NAME=""
 USE_EXPORTED=0
+CAPTURE_ONLY=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -19,6 +20,7 @@ while [[ $# -gt 0 ]]; do
     --case)
       [[ $# -ge 2 ]] || { echo "error: --case requires a name" >&2; exit 2; }
       CASE_NAME="$2"; shift 2 ;;
+    --fast|--capture-only) CAPTURE_ONLY=1; shift ;;
     --exported) USE_EXPORTED=1; shift ;;
     *) echo "error: unknown option: $1" >&2; exit 2 ;;
   esac
@@ -61,6 +63,9 @@ mkdir -p "$OUT"
 touch "$OUT/.gdignore"
 ABS_OUT="$(python3 -c 'import sys; from pathlib import Path; print(Path(sys.argv[1]).resolve())' "$OUT")"
 ARGS=(--smoke "--capture-dir=$ABS_OUT")
+if [[ "$CAPTURE_ONLY" == 1 ]]; then
+  ARGS+=("--capture-only")
+fi
 if [[ -n "$CASE_NAME" ]]; then
   ARGS+=("--case=$CASE_NAME")
 fi

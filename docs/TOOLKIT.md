@@ -18,22 +18,36 @@ from any scene under `game/`.
   - `text(id, loc = "") -> String`, `has(id, loc = "") -> bool`, `var_defaults() -> Dictionary` (`__var.<key>` entries), `missing_ids() -> PackedStringArray`.
   - Localized UI/asset resolution (uses `ResourceLoader.exists()` for exported `.pck` safety): `setup_ui_assets(ui_dir)`, `resolve_asset(rel_path, loc = "", base_dir = "")`, `has_asset(...)`, `load_texture(...)` — checks `<ui_dir>/<locale>/<rel>` → `<ui_dir>/<default_locale>/<rel>` → `<ui_dir>/<rel>`.
 - **`VNTextureButton`** (`addons/vnkit/vn_texture_button.gd`)
-  - `TextureButton` helper for slicing original multi-state UI button strips (2-, 3-, or 4-state horizontal or vertical) into `AtlasTexture`s (`texture_normal`, `texture_hover`, `texture_pressed`, optional `texture_disabled`).
-  - `apply_strip(tex, state_count = 3, horizontal = true)`: slices `tex` into state frames, keeps native texture sizing (`ignore_texture_size = false`), and clears stale textures safely when `tex == null`.
-  - `bind_localized_strip(asset_path, state_count = 3, horizontal = true, loc = null)`: resolves and loads `asset_path` via `VNLocalization`, applies the strip, and reconnects cleanly to `locale_changed` (auto-disconnects on `_exit_tree()`).
+  - `TextureButton` helper for slicing original multi-state UI button strips (2-, 3-, or 4-state horizontal or vertical) or arbitrary atlas rectangles into `AtlasTexture`s.
+  - `apply_strip(tex, state_count = 3, horizontal = true)`, `apply_regions(tex, {normal, hover, pressed, disabled, focused})`, `VNTextureButton.make_stylebox(tex, region, margins)`.
+  - `bind_localized_strip(...)`, `bind_localized_regions(...)`, and `bind_tooltip(text_id, loc)` auto-refresh on `VNLocalization.locale_changed` and disconnect cleanly on `_exit_tree()`.
 - **`VNText`** (`addons/vnkit/vn_text.gd`)
   - Neutral markup: `[br]`, `[w=300]` / `[w]`, `[wc]`, `[ruby=reading]base[/ruby]`, `[b]`, `[i]`, `[color=#rrggbb]`, `[size=32]`, `[name]`, `[var=key]`, `\[`/`\]`, `[lb]`/`[rb]`/`[bs]`.
   - `VNText.resolve(markup, vars)`: interpolates variables safely (escapes brackets, strips `.0` on whole JSON floats).
   - `VNText.plain_text(resolved)`, `VNText.to_bbcode(resolved)`, `VNText.typing_plan(resolved) -> {bbcode, total, pauses}`, `VNText.referenced_vars(markup)`.
 - **`VNTextLabel` + `VNRubyEffect`** (`addons/vnkit/vn_text_label.gd`, `vn_ruby_effect.gd`)
-  - `RichTextLabel` subclass rendering `[vrruby reading=...]base[/vrruby]` above base glyphs with per-instance isolation (`owner_id`), wrapped-span deduplication, actual `TextServer` glyph advance centering, font ascent positioning, and typewriter reveal via `set_visible_chars(n)`.
-  - Exports: `ruby_scale` (default `0.5`), `ruby_color` (alpha `0` = inherit `default_color`), `ruby_gap` (`2.0`).
+  - `RichTextLabel` subclass rendering `[vrruby reading=...]base[/vrruby]` above base glyphs with per-instance isolation (`owner_id`), wrapped-span deduplication, actual `TextServer` glyph advance centering, font ascent positioning, and built-in ADV typewriter reveal.
+  - Exports: `ruby_scale` (default `0.5`), `ruby_color` (alpha `0` = inherit `default_color`), `ruby_gap` (`2.0`), `chars_per_second` (`45.0`), `instant_display` (`false`), `unread_color`, `read_color`.
+  - ADV helpers: `start_typing(resolved, is_read = false)`, `finish_typing()`, `resume_pause()`, `is_typing()`, `is_waiting_click()`, `set_read_state(is_read)`, `apply_text_style(font, font_size, outline_size, outline_color, shadow_offset, shadow_color)`, signals `typing_finished` & `pause_reached(kind, duration_ms)`.
   - Give the parent container top margin `label.ruby_pad()` and keep `clip_contents = false`; call `label.refresh_spacing()` after changing `normal_font_size` or `ruby_gap`. Ruby height and glyph advance follow `normal_font_size` (avoid nesting `[ruby]` inside `[size=N]` overrides).
 - **`VNFonts`** (`addons/vnkit/vn_fonts.gd`)
   - `VNFonts.sans(locale, weight = 400, use_cache = true)`, `VNFonts.serif(locale, weight = 500, use_cache = true)`, `VNFonts.mono(weight = 400, use_cache = true)`.
-  - Built-in cache reuses live `SystemFont` instances across locale switches (avoiding stale TextServer RIDs); `VNFonts.clear_cache()` releases cached fonts (called automatically by `PortKit._exit_tree()`).
+  - `VNFonts.bundled_with_fallback(font_or_path, locale = "ja", style = "sans", weight = 400, use_cache = true)` wraps a bundled `Font`/`res://` font in a `FontVariation` with locale-aware `SystemFont` fallback.
+  - Built-in cache reuses live font instances across locale switches (avoiding stale TextServer RIDs); `VNFonts.clear_cache()` releases cached fonts (called automatically by `PortKit`).
   - `VNFonts.missing_chars(font, text) -> PackedStringArray` checks runtime OS glyph coverage via `Font.has_char()`.
-  - Normalizes BCP-47 locales (`ja`, `ko`, `zh`, `zh-Hant`/`zh_TW`/`zh_HK`, `en`). Bundle licensed fonts under `game/assets/fonts/` for pixel-identical typography.
+  - Normalizes BCP-47 locales (`ja`, `ko`, `zh`, `zh-Hant`/`zh_TW`/`zh_HK`, `en`). Bundle licensed fonts under `game/assets/fonts/` (with optional `fonts.json` scoping rules for UI-only fonts or system-font fallback locales).
+
+### Live Settings, Viewport Layouts & Opt-in Screen Scaffolds
+
+- **`VNSettingsBinder`** (`addons/vnkit/vn_settings_binder.gd`)
+  - Connects `VNProfile.setting_changed` declaratively to `VNAudio` (`bind_audio` with volume + mute keys), `VNTextLabel` (`bind_text_label` for speed/instant/outline/shadow), and arbitrary callbacks (`bind_key`), with `apply_all()` and `reset_defaults(defaults)`.
+- **`VNViewportLayout`** (`addons/vnkit/vn_viewport_layout.gd`)
+  - Manages dynamic resolution & safe-rect presets (e.g. `1280×720` in-window vs `1280×900` out-of-window dialogue, or `4:3` ↔ `16:9`): `register_layout(id, size, safe_rect)`, `apply_layout(id, window, resize_window)`, `fit_control(control, use_safe_rect)`, signal `layout_changed(id, size, safe_rect)`.
+- **Opt-in Scaffolds (`addons/vnkit/scaffold/`)**:
+  - `VNScreenStack`: base screen & modal overlay router (`show_base`, `push_overlay`, `pop_overlay`, `clear_overlays`, `handle_cancel`, optional `on_screen_enter`/`on_screen_exit` hooks).
+  - `VNGalleryCatalog`: CG groups with diff variants, scenes, BGM, and movies integrated with `VNProfile.is_unlocked()` plus progress and pagination helpers.
+  - `VNSavePager`: paginated `VNSaveStore` wrapper with `slots_on_page`, `needs_overwrite_confirm`, and `quick_save`/`quick_load`.
+  - `VNSettingsSchema`: multi-tab config descriptor (`toggle`, `slider`, `choice`) with `toggle_bool`, `set_slider`, `cycle_choice`, `reset_tab`, and `reset_all`.
 
 ### Storage, Saves & Profile
 
@@ -81,13 +95,17 @@ func port_smoke(runner: PortSmokeRunner) -> void:
         runner.pass_case("title_and_route_a")
 ```
 
+`PortKit` cleanup hooks:
+- `PortKit.register_cleanup(cb)` / `unregister_cleanup(cb)` / `run_cleanups()` — invoked automatically before smoke exit and on `_exit_tree()`, alongside automatic `cleanup()` on every `VNAudio` node in the scene tree and `VNFonts.clear_cache()`.
+
 `PortSmokeRunner` API:
-- `user_dir`, `capture_dir`, `case_filter`
+- `user_dir`, `capture_dir`, `capture_only`, `case_filter`
+- `is_headless()`, `is_capture_mode()`, `is_capture_only()` (`scripts/capture.sh --fast`)
 - `wants_case(name) -> bool`
 - `heartbeat(timeout_sec := 180.0)` — extends watchdog during long runs
 - `assert_true`, `assert_false`, `assert_eq`, `fail`, `pass_case(name)`
-- `await runner.wait_frames(n := 1)`, `await runner.wait_seconds(sec)`, `await runner.wait_until(predicate, timeout_sec := 5.0, message := "") -> bool`
-- `await runner.press_action(action)`, `await runner.press_key(keycode)`, `await runner.click(pos)`
+- `await runner.wait_frames(n := 1)`, `await runner.wait_seconds(sec)`, `await runner.poll_until(predicate, timeout_sec := 5.0) -> bool` (non-failing soft wait), `await runner.wait_until(predicate, timeout_sec := 5.0, message := "") -> bool`
+- `await runner.press_action(action)`, `await runner.press_key(keycode)`, `await runner.click(pos)`, `await runner.click_until(pos, predicate, retries := 3, wait_sec := 1.0) -> bool`
 - `await runner.capture(name, settle_sec := 0.12)` — captures GPU viewport PNG when `--capture-dir` is active (no-op in headless `--smoke`)
 - `await runner.capture_when(name, predicate, timeout_sec := 5.0, settle_sec := 0.12)` — waits for `predicate` in both headless and GPU runs, then captures
 
@@ -104,8 +122,11 @@ Standard library only at runtime (Python 3.11+, run via `uv run --project tools 
 | `vnkit text import-csv sheet.csv --data game/data [--strict] [--check-pauses]` | Atomically validates duplicate IDs and markup syntax, then merges non-empty CSV cells back into `text/<locale>.json` (`--strict` also enforces known IDs and placeholder parity). |
 | `vnkit ui check --ui game/assets/ui [--default-locale ja] [--grid 1x3] [--json]` | Checks localized UI PNGs (`ui/<locale>/...` or `ui/<base> + ui/<locale>/...`) for exact dimensions, non-blank output, alpha-flattening regressions, and optional grid frames. |
 | `vnkit ui sheet --ui game/assets/ui --locale ko --out sheet.png [--include-diff] [--json]` | Renders a checkerboard-backed `[original \| localized \| diff]` contact sheet PNG for visual review. |
-| `vnkit check-fonts --data game/data --fonts game/assets/fonts [--locales ja,ko] [--json]` | Inspects bundled TTF/OTF/TTC `cmap` coverage against rendered text (including ruby readings) in `text/<locale>.json`. |
-| `vnkit inspect-image <png> [--allow-uniform] [--json]` | Decodes PNG (stdlib only) and verifies non-blank rendered dimensions. |
+| `vnkit ui slice-regions --source atlas.png --regions regions.json --out-dir crops/` | Crops named `{name, x, y, w, h}` regions from an original UI atlas PNG for visual review and `image-cli` localization. |
+| `vnkit ui reassemble --source atlas.png --regions regions.json --edits-dir edits/ --out localized.png` | Pastes `image-cli` localized crops back into a copy of the original atlas (auto-resizes mismatched resolutions and honors `preserve_alpha_mask`). |
+| `vnkit assets audit [--root .] [--top 15] [--json]` | Reports asset size breakdown by category/extension, largest files, and heuristic unreferenced asset candidates. |
+| `vnkit check-fonts --data game/data --fonts game/assets/fonts [--config fonts.json] [--locales ja,ko] [--json]` | Inspects bundled TTF/OTF/TTC `cmap` coverage against rendered text (including ruby readings) in `text/<locale>.json`, honoring optional `fonts.json` (`allow_system_fallback`, per-font `locales`, `scope: "ui"`, `key_prefixes`, `ignore`). |
+| `vnkit inspect-image <png> [--allow-uniform] [--check-artifacts] [--json]` | Decodes PNG (stdlib only), verifies non-blank rendered dimensions, and optionally checks for RLE streaking / horizontal stripe decoder artifacts. |
 | `vnkit compare-images <ref.png> <actual.png> [--max-mae N] [--diff-out diff.png] [--json]` | Computes pixel MAE, RMSE, diff ratio, similarity and optional diff PNG. |
 | `vnkit extract-xp3 <archive.xp3> <out_dir>` | Stream-extracts a standard unencrypted KiriKiri XP3 archive. |
 | `vnkit pack-xp3 <src_dir> <out.xp3> [--no-compress]` | Packs a directory into a deterministic standard XP3 archive. |

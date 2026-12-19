@@ -11,8 +11,10 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from dataclasses import dataclass, field
+import json
 from pathlib import Path
 import struct
+from typing import Any
 
 from . import markup
 
@@ -26,6 +28,7 @@ class FontCoverageReport:
 
     fonts_by_locale: dict[str, list[str]] = field(default_factory=dict)
     missing_by_locale: dict[str, list[dict[str, str]]] = field(default_factory=dict)
+    skipped_locales: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -317,16 +320,73 @@ def discover_bundled_fonts(fonts_path: Path, locales: list[str]) -> tuple[list[P
     return shared, per_locale
 
 
+def load_font_config(fonts_path: Path, config_path: Path | None = None) -> dict[str, Any]:
+    """Loads optional `fonts.json` metadata controlling font scopes and system-font fallbacks.
+
+    Schema (all keys optional)::
+
+        {
+          "allow_system_fallback": ["ja"],
+          "fonts": {
+            "Jua-Regular.ttf": {
+              "locales": ["ko"],
+              "scope": "ui",
+              "key_prefixes": ["ui_", "cfg_", "title_"],
+              "ignore": false
+            }
+          }
+        }
+    """
+    cfg_file = config_path if config_path is not None else (fonts_path / "fonts.json" if fonts_path.is_dir() else None)
+    if cfg_file is None or not cfg_file.is_file():
+        return {}
+    raw = json.loads(cfg_file.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError(f"{cfg_file}: fonts.json root must be a JSON object")
+    return raw
+
+
+def _font_rule_for(fp: Path, fonts_root: Path, rules: dict[str, Any]) -> dict[str, Any]:
+    if not rules:
+        return {}
+    candidates: list[str] = [fp.name]
+    if fonts_root.is_dir():
+        try:
+            candidates.insert(0, fp.relative_to(fonts_root).as_posix())
+        except ValueError:
+            pass
+    for key in candidates:
+        entry = rules.get(key)
+        if isinstance(entry, dict):
+            return entry
+    return {}
+
+
 def check_font_coverage(
     tables: dict[str, dict[str, str]],
     fonts_path: str | Path,
     *,
     locales: list[str] | None = None,
+    config_path: str | Path | None = None,
 ) -> FontCoverageReport:
-    """Checks that bundled font(s) cover every rendered character in the locale text tables."""
+    """Checks that bundled font(s) cover every rendered character in the locale text tables.
+
+    Respects optional `fonts.json` (or `config_path`) for UI-only fonts, per-font locale
+    restrictions, key-prefix scoping, and locales that intentionally fall back to system fonts.
+    """
     fonts_path = Path(fonts_path)
     target_locales = locales if locales is not None else sorted(tables)
     report = FontCoverageReport()
+
+    try:
+        cfg = load_font_config(fonts_path, Path(config_path) if config_path else None)
+    except (OSError, ValueError) as exc:
+        report.errors.append(f"font config: {exc}")
+        return report
+
+    allow_fallback = {str(x) for x in cfg.get("allow_system_fallback", []) if isinstance(x, str)}
+    font_rules_raw = cfg.get("fonts", {})
+    font_rules: dict[str, Any] = font_rules_raw if isinstance(font_rules_raw, dict) else {}
 
     shared_fonts, per_locale_fonts = discover_bundled_fonts(fonts_path, target_locales)
     cache: dict[Path, list[tuple[int, int]]] = {}
@@ -344,16 +404,51 @@ def check_font_coverage(
         table = tables.get(loc)
         if not table:
             continue
-        loc_fonts = list(per_locale_fonts.get(loc, [])) + list(shared_fonts)
+        if loc in allow_fallback:
+            report.skipped_locales.append(loc)
+            continue
+
+        # Collect fonts applicable to `loc`, honoring per-font `ignore` and `locales` rules.
+        raw_candidates = list(per_locale_fonts.get(loc, [])) + list(shared_fonts)
+        loc_fonts: list[Path] = []
+        font_scopes: list[str] = []
+        ui_prefixes: list[str] = []
+        for fp in raw_candidates:
+            rule = _font_rule_for(fp, fonts_path, font_rules)
+            if bool(rule.get("ignore", False)):
+                continue
+            rule_locales = rule.get("locales")
+            if isinstance(rule_locales, list) and rule_locales and loc not in rule_locales:
+                continue
+            loc_fonts.append(fp)
+            scope = str(rule.get("scope", "dialogue")).strip().lower() or "dialogue"
+            font_scopes.append(scope)
+            prefixes = rule.get("key_prefixes")
+            if isinstance(prefixes, list):
+                ui_prefixes.extend(str(p) for p in prefixes if isinstance(p, str) and p)
+
         report.fonts_by_locale[loc] = [str(p) for p in loc_fonts]
         if not loc_fonts:
-            report.warnings.append(f"fonts[{loc}]: no bundled TTF/OTF/TTC files found under {fonts_path}")
+            # If fonts existed but were explicitly scoped to other locales / ignored, don't fail.
+            if raw_candidates and font_rules:
+                report.skipped_locales.append(loc)
+            else:
+                report.warnings.append(f"fonts[{loc}]: no bundled TTF/OTF/TTC files found under {fonts_path}")
             continue
+
+        ui_only = all(s == "ui" for s in font_scopes)
+        if ui_only and not ui_prefixes:
+            # UI-only font without explicit key prefixes: skip full-dialogue coverage enforcement.
+            report.skipped_locales.append(loc)
+            continue
+
         covered = CodepointSet()
         for fp in loc_fonts:
             covered.update(_load(fp))
         missing: dict[int, str] = {}
         for key, raw in sorted(table.items()):
+            if ui_only and not any(key.startswith(pref) for pref in ui_prefixes):
+                continue
             for ch in markup.rendered_text(raw):
                 cp = ord(ch)
                 if is_ignorable_codepoint(cp) or cp in missing:

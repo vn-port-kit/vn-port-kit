@@ -12,15 +12,18 @@ extends Node
 var user_dir: String = "user://"
 var is_smoke: bool = false
 var capture_dir: String = ""
+var capture_only: bool = false
 var case_filter: String = ""
 
 var _watchdog: Timer = null
+var _cleanup_callbacks: Array[Callable] = []
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var user_args: PackedStringArray = OS.get_cmdline_user_args()
 	is_smoke = "--smoke" in user_args
+	capture_only = "--capture-only" in user_args
 	for arg in user_args:
 		if arg.begins_with("--capture-dir="):
 			capture_dir = arg.trim_prefix("--capture-dir=").strip_edges()
@@ -59,9 +62,50 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	VNFonts.clear_cache()
+	run_cleanups()
 	if is_smoke and user_dir.begins_with("user://_port_smoke/"):
 		VNStorage.remove_dir(user_dir)
+
+
+## Registers a cleanup callback invoked automatically before smoke exit and on `_exit_tree()`.
+## Useful for clearing title-specific stream/texture/font caches to prevent exit ObjectDB/RID leaks.
+func register_cleanup(cb: Callable) -> void:
+	if not cb.is_valid():
+		return
+	for existing in _cleanup_callbacks:
+		if existing == cb:
+			return
+	_cleanup_callbacks.append(cb)
+
+
+## Removes a previously registered cleanup callback.
+func unregister_cleanup(cb: Callable) -> void:
+	for i in range(_cleanup_callbacks.size() - 1, -1, -1):
+		if _cleanup_callbacks[i] == cb:
+			_cleanup_callbacks.remove_at(i)
+
+
+## Runs registered cleanup callbacks, cleans up every live [VNAudio] node in the
+## scene tree, and releases cached [VNFonts] instances. Safe to call multiple times.
+func run_cleanups() -> void:
+	var cbs: Array[Callable] = _cleanup_callbacks.duplicate()
+	_cleanup_callbacks.clear()
+	for cb in cbs:
+		if cb.is_valid():
+			cb.call()
+	var tree: SceneTree = get_tree()
+	if tree != null and tree.root != null:
+		_cleanup_audio_nodes(tree.root)
+	VNFonts.clear_cache()
+
+
+static func _cleanup_audio_nodes(node: Node) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	if node is VNAudio:
+		(node as VNAudio).cleanup()
+	for child in node.get_children():
+		_cleanup_audio_nodes(child)
 
 
 func _reset_watchdog(timeout_sec: float = 180.0) -> void:
@@ -71,6 +115,7 @@ func _reset_watchdog(timeout_sec: float = 180.0) -> void:
 
 func _on_timeout() -> void:
 	printerr("PortKit smoke: FAILED (watchdog timeout)")
+	run_cleanups()
 	get_tree().quit(1)
 
 
@@ -86,7 +131,7 @@ func _run_smoke() -> void:
 		return
 
 	var runner := PortSmokeRunner.new()
-	runner.setup(get_tree(), user_dir, capture_dir, case_filter, Callable(self, "_reset_watchdog"))
+	runner.setup(get_tree(), user_dir, capture_dir, case_filter, Callable(self, "_reset_watchdog"), capture_only)
 
 	await scene.call("port_smoke", runner)
 	await get_tree().process_frame
@@ -112,5 +157,6 @@ func _run_smoke() -> void:
 
 
 func _finish(ok: bool, detail: String) -> void:
+	run_cleanups()
 	print("PortKit smoke: %s (%s)" % ["OK" if ok else "FAILED", detail])
 	get_tree().quit(0 if ok else 1)

@@ -46,20 +46,48 @@ Choices, Save/Load, Config, Backlog, Gallery/Extras):
 
 ## 3. Godot 4 VN UI Craft Patterns
 
-- **Multi-state button strips (`VNTextureButton`)**: Use `VNTextureButton`
-  (`addons/vnkit/vn_texture_button.gd`) to slice 2-, 3-, or 4-state horizontal
-  or vertical strips into `AtlasTexture` states without boilerplate:
-  - `apply_strip(tex, state_count = 3, horizontal = true)` — slices a loaded
-    strip texture into `normal`, `hover`, `pressed`, and optional `disabled`.
-  - `bind_localized_strip(asset_path, state_count = 3, horizontal = true, loc = null)`
-    — loads the localized strip via `VNLocalization` and refreshes automatically
-    on `locale_changed`.
+- **Multi-state button strips & arbitrary atlas rects (`VNTextureButton`)**: Use
+  `VNTextureButton` (`addons/vnkit/vn_texture_button.gd`) to avoid `AtlasTexture`
+  boilerplate:
+  - `apply_strip(tex, state_count = 3, horizontal = true)` / `bind_localized_strip(...)`
+    for uniform 2/3/4-state strips.
+  - `apply_regions(tex, {normal, hover, pressed, disabled, focused})` /
+    `bind_localized_regions(...)` for non-uniform UI atlases (choice chips,
+    config tabs, irregular button sheets).
+  - `VNTextureButton.make_stylebox(tex, region, margins)` for `StyleBoxTexture`
+    frames/panels, and `bind_tooltip(text_id, loc)` for auto-localized tooltips.
   - Set `texture_click_mask` when original buttons have irregular shapes.
-- **Localized UI textures**: Resolve static UI graphics through
-  `VNLocalization.load_texture(...)` and update them on `locale_changed` so
-  translated builds keep original-quality artwork instead of falling back to
-  plain `Button.text`.
+- **ADV dialogue box (`VNTextLabel`) & live settings (`VNSettingsBinder`)**:
+  - Use `VNTextLabel.start_typing(resolved, is_read)` / `finish_typing()` /
+    `resume_pause()` / `apply_text_style(...)` for typewriter reveal, `[w]`/`[wc]`
+    pauses, read/unread colors, outline, and drop shadow without wrapping a raw
+    `RichTextLabel`.
+  - Bind `VNProfile` settings to `VNAudio`, `VNTextLabel`, and custom UI controls
+    via `VNSettingsBinder` so config sliders/toggles apply immediately.
+  - For dynamic viewport switching (e.g. in-window `1280×720` ↔ out-of-window
+    dialogue `1280×900`), use `VNViewportLayout` so overlays/dialogs stay framed.
+- **AI-First UI Asset Generation & Localization (`image-cli`)**:
+  - **Use `image-cli` first** whenever creating missing UI icons, port-added
+    buttons/plates, or replacing baked Japanese text in original UI atlases.
+    Avoid drawing crude placeholder icons or text overlays with PIL when
+    `image-cli` can generate cohesive artwork matching the original style.
+  - Use the deterministic crop/reassemble pipeline around `image-cli`:
+    1. `vnkit ui slice-regions` to crop target label/button boxes from the
+       original atlas.
+    2. Visually inspect every crop with `read_file` before calling `image-cli`.
+    3. Generate/edit localized crops or icons via `image-cli`.
+    4. `vnkit ui reassemble` (with `preserve_alpha_mask: true` where needed) to
+       paste crops back at exact original atlas dimensions.
+    5. Verify with `vnkit ui check` and `vnkit ui sheet --include-diff`.
+  - Keep converter-extracted originals under `game/assets/ui/`, localized
+    overrides under `game/assets/ui/<locale>/`, and custom AI-generated UI
+    assets under `game/assets/ui_custom/` so re-running the converter never
+    overwrites custom artwork.
 - **Typography & layout resilience**:
+  - Use `VNFonts.bundled_with_fallback(path, locale, style, weight)` when
+    bundling a stylized UI font (e.g. Hangul display font) so CJK/Latin glyphs
+    fall back cleanly, and declare UI-only/locale-scoped rules in
+    `game/assets/fonts/fonts.json` so `vnkit check-fonts` stays accurate.
   - Give `VNTextLabel` containers top margin `label.ruby_pad()` and keep
     `clip_contents = false` so first-line furigana never clips.
   - Tune outline/drop-shadow and textbox backing opacity so dialogue stays

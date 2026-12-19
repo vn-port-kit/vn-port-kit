@@ -6,14 +6,32 @@ extends RichTextLabel
 ## Give the container top padding of [method ruby_pad] and keep
 ## `clip_contents = false` so readings on the first line are never clipped.
 
+signal typing_finished
+signal pause_reached(kind: String, duration_ms: int)
+
 ## Reading font size relative to the label's `normal_font_size`.
 @export var ruby_scale: float = 0.5
 ## Colour of ruby readings. Leave alpha at 0 (default) to follow `default_color`.
 @export var ruby_color: Color = Color(0, 0, 0, 0)
 ## Minimum gap (pixels) between a reading and the top of its base glyphs.
 @export var ruby_gap: float = 2.0
+## Typewriter reveal speed in characters per second (`<= 0` reveals immediately).
+@export var chars_per_second: float = 45.0
+## When `true`, [method start_typing] reveals the full line immediately.
+@export var instant_display: bool = false
+## Optional text colors for unread vs already-read dialogue lines (alpha 0 = keep theme default).
+@export var unread_color: Color = Color(0, 0, 0, 0)
+@export var read_color: Color = Color(0, 0, 0, 0)
 
 var _ruby_effect: VNRubyEffect = null
+var _typing: bool = false
+var _typing_total: int = 0
+var _typing_shown: float = 0.0
+var _typing_pauses: Array = []
+var _pause_index: int = 0
+var _pause_timer: float = 0.0
+var _waiting_click: bool = false
+var _is_read_line: bool = false
 
 
 func _init() -> void:
@@ -54,6 +72,140 @@ func set_bbcode(p_bbcode: String) -> void:
 func set_visible_chars(count: int) -> void:
 	visible_characters = count
 	queue_redraw()
+
+
+## Starts typewriter reveal for resolved VN markup (output of [method VNText.resolve]),
+## honoring `[w=N]` timed pauses, `[wc]` click pauses, [member instant_display],
+## [member chars_per_second], and read/unread text color.
+func start_typing(resolved_markup: String, is_read: bool = false) -> void:
+	set_read_state(is_read)
+	var plan: Dictionary = VNText.typing_plan(resolved_markup)
+	set_bbcode(str(plan.get("bbcode", "")))
+	_typing_total = int(plan.get("total", 0))
+	_typing_pauses = plan.get("pauses", []) as Array
+	_pause_index = 0
+	_pause_timer = 0.0
+	_waiting_click = false
+	_typing_shown = 0.0
+	if instant_display or chars_per_second <= 0.0 or _typing_total <= 0:
+		_typing = false
+		set_visible_chars(-1)
+		typing_finished.emit()
+		return
+	_typing = true
+	set_visible_chars(0)
+
+
+## Immediately reveals the rest of the current line (clearing any active pause).
+func finish_typing() -> void:
+	_typing = false
+	_waiting_click = false
+	_pause_timer = 0.0
+	_pause_index = _typing_pauses.size()
+	set_visible_chars(-1)
+	typing_finished.emit()
+
+
+## Resumes typing after a `[wc]` click pause.
+func resume_pause() -> void:
+	if not _waiting_click:
+		return
+	_waiting_click = false
+	_pause_index += 1
+
+
+func is_typing() -> bool:
+	return _typing
+
+
+func is_waiting_click() -> bool:
+	return _waiting_click
+
+
+## Switches `default_color` between [member read_color] and [member unread_color]
+## when those exports have non-zero alpha.
+func set_read_state(is_read: bool) -> void:
+	_is_read_line = is_read
+	var target: Color = read_color if is_read else unread_color
+	if target.a > 0.0:
+		add_theme_color_override("default_color", target)
+		queue_redraw()
+
+
+## Applies dialogue font, size, outline, and drop shadow in one call and refreshes ruby spacing.
+func apply_text_style(
+	font: Font = null,
+	font_size: int = -1,
+	outline_size: int = -1,
+	outline_color: Color = Color(0, 0, 0, 0.85),
+	shadow_offset: Vector2i = Vector2i.ZERO,
+	shadow_color: Color = Color(0, 0, 0, 0.55),
+) -> void:
+	if font != null:
+		add_theme_font_override("normal_font", font)
+		add_theme_font_override("bold_font", font)
+		add_theme_font_override("italics_font", font)
+		add_theme_font_override("bold_italics_font", font)
+	if font_size > 0:
+		add_theme_font_size_override("normal_font_size", font_size)
+		add_theme_font_size_override("bold_font_size", font_size)
+		add_theme_font_size_override("italics_font_size", font_size)
+		add_theme_font_size_override("bold_italics_font", font_size)
+	if outline_size >= 0:
+		add_theme_constant_override("outline_size", outline_size)
+		add_theme_color_override("font_outline_color", outline_color)
+	add_theme_constant_override("shadow_offset_x", shadow_offset.x)
+	add_theme_constant_override("shadow_offset_y", shadow_offset.y)
+	add_theme_color_override("font_shadow_color", shadow_color)
+	refresh_spacing()
+
+
+## Advances typewriter reveal by [param delta] seconds. Called automatically in `_process`
+## and exposed as a public helper for deterministic unit/smoke testing.
+func step_typing(delta: float) -> void:
+	if not _typing or _waiting_click:
+		return
+	if instant_display or chars_per_second <= 0.0:
+		finish_typing()
+		return
+	if _pause_timer > 0.0:
+		_pause_timer -= delta
+		if _pause_timer > 0.0:
+			return
+		_pause_timer = 0.0
+		_pause_index += 1
+
+	var prev_chars: int = int(floor(_typing_shown))
+	_typing_shown += chars_per_second * maxf(0.0, delta)
+	var next_chars: int = mini(_typing_total, int(floor(_typing_shown)))
+
+	while _pause_index < _typing_pauses.size():
+		var p: Dictionary = _typing_pauses[_pause_index] as Dictionary
+		var at: int = int(p.get("at", 0))
+		if at > next_chars:
+			break
+		_typing_shown = float(at)
+		set_visible_chars(at)
+		var ms: int = int(p.get("ms", 0))
+		if ms < 0:
+			_waiting_click = true
+			pause_reached.emit("click", 0)
+			return
+		_pause_timer = maxf(0.0, float(ms) / 1000.0)
+		pause_reached.emit("wait", ms)
+		return
+
+	if next_chars != prev_chars or visible_characters == 0:
+		set_visible_chars(next_chars)
+	if next_chars >= _typing_total:
+		_typing = false
+		set_visible_chars(-1)
+		typing_finished.emit()
+
+
+func _process(delta: float) -> void:
+	if _typing:
+		step_typing(delta)
 
 
 ## Top padding in pixels needed so ruby on the first line is not clipped.

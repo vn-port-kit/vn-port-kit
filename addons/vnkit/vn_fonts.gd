@@ -78,7 +78,53 @@ static func mono(weight: int = 400, use_cache: bool = true) -> SystemFont:
 	return font
 
 
-## Releases all cached [SystemFont] resources so no TextServer RIDs remain at exit.
+## Wraps a bundled [Font] (or `res://` path to a TTF/OTF/TTC) in a [FontVariation]
+## whose fallback chain delegates missing glyphs to the locale's [SystemFont]
+## (`"sans"`, `"serif"`, or `"mono"`). Useful when a bundled UI font covers only
+## one script (e.g. Hangul) while still needing CJK/Latin fallback.
+## Cached automatically and released by [method clear_cache].
+static func bundled_with_fallback(
+	font_or_path: Variant,
+	locale: String = "ja",
+	style: String = "sans",
+	weight: int = 400,
+	use_cache: bool = true,
+) -> Font:
+	var base: Font = null
+	var id_part: String = ""
+	if font_or_path is Font:
+		base = font_or_path as Font
+		id_part = base.resource_path if base.resource_path != "" else str(base.get_instance_id())
+	elif font_or_path is String and String(font_or_path) != "":
+		id_part = String(font_or_path)
+		if ResourceLoader.exists(id_part):
+			base = ResourceLoader.load(id_part) as Font
+	var norm_loc: String = normalize_locale(locale)
+	var fallback: SystemFont = _fallback_for_style(norm_loc, style, weight, use_cache)
+	if base == null:
+		return fallback
+	var key: String = "bundled:%s:%s:%s:%d" % [id_part, norm_loc, style.to_lower(), weight]
+	if use_cache and _cache.has(key):
+		return _cache[key] as Font
+	var variation := FontVariation.new()
+	variation.base_font = base
+	var fallbacks: Array[Font] = [fallback]
+	variation.fallbacks = fallbacks
+	if use_cache:
+		_cache[key] = variation
+	return variation
+
+
+static func _fallback_for_style(locale: String, style: String, weight: int, use_cache: bool) -> SystemFont:
+	var norm_style: String = style.strip_edges().to_lower()
+	if norm_style == "serif":
+		return serif(locale, weight, use_cache)
+	if norm_style == "mono":
+		return mono(weight, use_cache)
+	return sans(locale, weight, use_cache)
+
+
+## Releases all cached [Font] resources so no TextServer RIDs remain at exit.
 static func clear_cache() -> void:
 	_cache.clear()
 

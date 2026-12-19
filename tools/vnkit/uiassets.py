@@ -13,6 +13,7 @@ for rapid visual inspection.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
 from pathlib import Path
 import re
 from typing import Any
@@ -611,4 +612,198 @@ def build_comparison_sheet(
         "errors": sum(len(r["errors"]) for r in summary_rows),
         "warnings": sum(len(r["warnings"]) for r in summary_rows),
         "rows": summary_rows,
+    }
+
+
+def _load_regions_spec(spec_path: str | Path) -> list[dict[str, Any]]:
+    raw = json.loads(Path(spec_path).read_text(encoding="utf-8"))
+    regions = raw.get("regions") if isinstance(raw, dict) else raw
+    if not isinstance(regions, list) or not regions:
+        raise ValueError(f"{spec_path}: expected a non-empty 'regions' list")
+    validated: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for idx, entry in enumerate(regions):
+        if not isinstance(entry, dict):
+            raise ValueError(f"{spec_path}: region[{idx}] must be an object")
+        name = str(entry.get("name", "")).strip()
+        if not name or "/" in name or "\\" in name or ".." in name:
+            raise ValueError(f"{spec_path}: region[{idx}] has invalid name {name!r}")
+        if name in seen:
+            raise ValueError(f"{spec_path}: duplicate region name {name!r}")
+        seen.add(name)
+        x = int(entry["x"])
+        y = int(entry["y"])
+        w = int(entry["w"])
+        h = int(entry["h"])
+        if x < 0 or y < 0 or w <= 0 or h <= 0:
+            raise ValueError(f"{spec_path}: region {name!r} has invalid bounds ({x}, {y}, {w}, {h})")
+        validated.append({
+            "name": name,
+            "x": x,
+            "y": y,
+            "w": w,
+            "h": h,
+            "preserve_alpha_mask": bool(entry.get("preserve_alpha_mask", False)),
+            "optional": bool(entry.get("optional", False)),
+        })
+    return validated
+
+
+def _resize_rgba_bilinear(src: bytes, sw: int, sh: int, dw: int, dh: int) -> bytes:
+    """Stdlib bilinear RGBA resizer used when an AI-edited crop differs in resolution."""
+    if (sw, sh) == (dw, dh):
+        return src
+    out = bytearray(dw * dh * 4)
+    scale_x = sw / dw
+    scale_y = sh / dh
+    for dy in range(dh):
+        fy = (dy + 0.5) * scale_y - 0.5
+        y0 = max(0, min(sh - 1, int(fy)))
+        y1 = min(sh - 1, y0 + 1)
+        wy = max(0.0, min(1.0, fy - y0))
+        inv_wy = 1.0 - wy
+        row0 = y0 * sw * 4
+        row1 = y1 * sw * 4
+        dst_row = dy * dw * 4
+        for dx in range(dw):
+            fx = (dx + 0.5) * scale_x - 0.5
+            x0 = max(0, min(sw - 1, int(fx)))
+            x1 = min(sw - 1, x0 + 1)
+            wx = max(0.0, min(1.0, fx - x0))
+            inv_wx = 1.0 - wx
+            o00 = row0 + x0 * 4
+            o10 = row0 + x1 * 4
+            o01 = row1 + x0 * 4
+            o11 = row1 + x1 * 4
+            w00 = inv_wx * inv_wy
+            w10 = wx * inv_wy
+            w01 = inv_wx * wy
+            w11 = wx * wy
+            dst = dst_row + dx * 4
+            for c in range(4):
+                val = (
+                    src[o00 + c] * w00
+                    + src[o10 + c] * w10
+                    + src[o01 + c] * w01
+                    + src[o11 + c] * w11
+                )
+                out[dst + c] = max(0, min(255, int(round(val))))
+    return bytes(out)
+
+
+def slice_ui_regions(
+    source_png: str | Path,
+    regions_spec: str | Path,
+    out_dir: str | Path,
+) -> dict[str, Any]:
+    """Crops named regions out of a UI atlas PNG for visual inspection and `image-cli` editing."""
+    src_path = Path(source_png)
+    out_root = Path(out_dir)
+    width, height, rgba = imagediff.decode_png_rgba(src_path)
+    regions = _load_regions_spec(regions_spec)
+    out_root.mkdir(parents=True, exist_ok=True)
+    stride = width * 4
+
+    sliced: list[dict[str, Any]] = []
+    for reg in regions:
+        x, y, w, h = reg["x"], reg["y"], reg["w"], reg["h"]
+        if x + w > width or y + h > height:
+            raise ValueError(
+                f"region {reg['name']!r} ({x},{y},{w}x{h}) exceeds source dimensions {width}x{height}"
+            )
+        crop = bytearray(w * h * 4)
+        for row in range(h):
+            s_off = (y + row) * stride + x * 4
+            d_off = row * w * 4
+            crop[d_off:d_off + w * 4] = rgba[s_off:s_off + w * 4]
+        out_file = out_root / f"{reg['name']}.png"
+        imagediff.write_png_rgba(out_file, w, h, bytes(crop))
+        sliced.append({
+            "name": reg["name"],
+            "file": str(out_file),
+            "x": x,
+            "y": y,
+            "w": w,
+            "h": h,
+        })
+    return {
+        "source": str(src_path),
+        "width": width,
+        "height": height,
+        "out_dir": str(out_root),
+        "count": len(sliced),
+        "regions": sliced,
+    }
+
+
+def reassemble_ui_regions(
+    source_png: str | Path,
+    regions_spec: str | Path,
+    edits_dir: str | Path,
+    out_png: str | Path,
+) -> dict[str, Any]:
+    """Pastes AI-localized region PNGs back into a copy of the original UI atlas.
+
+    Preserves exact original atlas dimensions. When an edited crop comes back from
+    `image-cli` at a different resolution, it is resized cleanly to fit the region.
+    Regions with `preserve_alpha_mask: true` retain the original pixel alpha values.
+    """
+    src_path = Path(source_png)
+    edits_root = Path(edits_dir)
+    out_path = Path(out_png)
+    width, height, src_rgba = imagediff.decode_png_rgba(src_path)
+    regions = _load_regions_spec(regions_spec)
+    canvas = bytearray(src_rgba)
+    stride = width * 4
+
+    applied: list[dict[str, Any]] = []
+    skipped: list[str] = []
+    for reg in regions:
+        x, y, w, h = reg["x"], reg["y"], reg["w"], reg["h"]
+        if x + w > width or y + h > height:
+            raise ValueError(
+                f"region {reg['name']!r} ({x},{y},{w}x{h}) exceeds source dimensions {width}x{height}"
+            )
+        edit_file = edits_root / f"{reg['name']}.png"
+        if not edit_file.is_file():
+            if reg["optional"]:
+                skipped.append(reg["name"])
+                continue
+            raise FileNotFoundError(f"missing edited region PNG: {edit_file}")
+        ew, eh, e_rgba = imagediff.decode_png_rgba(edit_file)
+        resized = (ew, eh) != (w, h)
+        if resized:
+            e_rgba = _resize_rgba_bilinear(e_rgba, ew, eh, w, h)
+        preserve_alpha = bool(reg["preserve_alpha_mask"])
+        for row in range(h):
+            d_row = (y + row) * stride + x * 4
+            s_row = row * w * 4
+            if preserve_alpha:
+                for col in range(w):
+                    doff = d_row + col * 4
+                    soff = s_row + col * 4
+                    canvas[doff] = e_rgba[soff]
+                    canvas[doff + 1] = e_rgba[soff + 1]
+                    canvas[doff + 2] = e_rgba[soff + 2]
+                    # Keep original alpha silhouette from src_rgba.
+                    canvas[doff + 3] = src_rgba[doff + 3]
+            else:
+                canvas[d_row:d_row + w * 4] = e_rgba[s_row:s_row + w * 4]
+        applied.append({
+            "name": reg["name"],
+            "file": str(edit_file),
+            "source_size": [ew, eh],
+            "target_size": [w, h],
+            "resized": resized,
+            "preserve_alpha_mask": preserve_alpha,
+        })
+
+    imagediff.write_png_rgba(out_path, width, height, bytes(canvas))
+    return {
+        "source": str(src_path),
+        "out": str(out_path),
+        "width": width,
+        "height": height,
+        "applied": applied,
+        "skipped": skipped,
     }

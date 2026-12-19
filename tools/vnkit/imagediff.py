@@ -183,7 +183,83 @@ def write_png_rgba(path: Path, width: int, height: int, rgba: bytes) -> None:
     path.write_bytes(out)
 
 
-def inspect_png(path: Path) -> dict:
+def _detect_artifacts(width: int, height: int, rgba: bytes) -> dict:
+    """Heuristic detector for common decoder bugs (RLE horizontal streaking / stripe bands)."""
+    warnings: list[str] = []
+    if width < 16 or height < 16:
+        return {"right_edge_streak_ratio": 0.0, "alternating_row_ratio": 0.0, "artifact_warnings": warnings}
+
+    stride = width * 4
+    margin_w = max(8, width // 6)
+    margin_start = width - margin_w
+    streaked_rows = 0
+    non_empty_margin_rows = 0
+
+    for y in range(height):
+        row_off = y * stride
+        first_off = row_off + margin_start * 4
+        first_px = rgba[first_off:first_off + 4]
+        if first_px[3] == 0:
+            # Check if the right margin is completely transparent (normal sprite padding).
+            all_trans = True
+            for x in range(margin_start, width):
+                if rgba[row_off + x * 4 + 3] > 0:
+                    all_trans = False
+                    break
+            if all_trans:
+                continue
+        non_empty_margin_rows += 1
+        same = 0
+        for x in range(margin_start, width):
+            off = row_off + x * 4
+            if rgba[off:off + 4] == first_px:
+                same += 1
+        # A completely flat opaque horizontal run across the right margin that differs from the row above
+        # is a classic symptom of RLE op/stride desync (horizontal streaks).
+        if same == margin_w and y > 0:
+            prev_off = (y - 1) * stride + margin_start * 4
+            if rgba[prev_off:prev_off + 4] != first_px:
+                streaked_rows += 1
+
+    streak_ratio = round(streaked_rows / max(1, non_empty_margin_rows), 4)
+
+    # Alternating row stripe detector: rows that match row y-2 closely while differing sharply from y-1.
+    alt_rows = 0
+    step_x = max(1, width // 32)
+    sample_xs = list(range(0, width, step_x))
+    for y in range(2, height):
+        r0 = y * stride
+        r1 = (y - 1) * stride
+        r2 = (y - 2) * stride
+        diff_prev = 0
+        diff_prev2 = 0
+        for x in sample_xs:
+            o0 = r0 + x * 4
+            o1 = r1 + x * 4
+            o2 = r2 + x * 4
+            diff_prev += abs(rgba[o0] - rgba[o1]) + abs(rgba[o0 + 1] - rgba[o1 + 1]) + abs(rgba[o0 + 2] - rgba[o1 + 2])
+            diff_prev2 += abs(rgba[o0] - rgba[o2]) + abs(rgba[o0 + 1] - rgba[o2 + 1]) + abs(rgba[o0 + 2] - rgba[o2 + 2])
+        denom = max(1, len(sample_xs) * 3)
+        if (diff_prev / denom) >= 40.0 and (diff_prev2 / denom) <= 6.0:
+            alt_rows += 1
+    alt_ratio = round(alt_rows / max(1, height - 2), 4)
+
+    if non_empty_margin_rows >= 16 and streak_ratio >= 0.35:
+        warnings.append(
+            f"possible RLE/stride horizontal streaking on right edge (ratio={streak_ratio})"
+        )
+    if height >= 16 and alt_ratio >= 0.35:
+        warnings.append(
+            f"possible alternating horizontal stripe corruption (ratio={alt_ratio})"
+        )
+    return {
+        "right_edge_streak_ratio": streak_ratio,
+        "alternating_row_ratio": alt_ratio,
+        "artifact_warnings": warnings,
+    }
+
+
+def inspect_png(path: Path, *, check_artifacts: bool = False) -> dict:
     """Validates a PNG screenshot and checks whether it contains non-blank rendered content."""
     width, height, rgba = decode_png_rgba(path)
     total_pixels = width * height
@@ -200,7 +276,7 @@ def inspect_png(path: Path) -> dict:
         if len(seen_colors) < 16:
             seen_colors.add(px)
     is_blank = (opaque_pixels == 0) or (total_pixels > 1 and uniform)
-    return {
+    result = {
         "width": width,
         "height": height,
         "total_pixels": total_pixels,
@@ -209,6 +285,9 @@ def inspect_png(path: Path) -> dict:
         "distinct_colors_sampled": len(seen_colors),
         "is_blank": is_blank,
     }
+    if check_artifacts:
+        result.update(_detect_artifacts(width, height, rgba))
+    return result
 
 
 def compare_png(

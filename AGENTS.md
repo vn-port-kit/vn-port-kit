@@ -53,16 +53,27 @@ than substituting generic Godot `Panel`/`Button`/`StyleBoxFlat` widgets.
   interactive session, decodes legacy encodings (CP932/Shift-JIS, UTF-16, …) to
   UTF-8 at the boundary, and cleans stale outputs.
 
-### 6. Translate text embedded in UI images safely
+### 6. Translate text embedded in UI images safely (`image-cli` first)
 For every translated port, inventory text baked into buttons, menus, titles,
-settings, save/load screens and help graphics (including all button states):
-1. **Visually inspect every image/crop locally before sending it to an image
-   generation or editing tool.** Never submit unreviewed or sensitive artwork;
-   isolate clean UI crops locally or use non-generative font compositing.
-2. Preserve original dimensions, transparency, frame alignment and hit areas.
-3. Keep original-language artwork available and switch localized UI images with
-   the active language; save edited outputs as versioned converter inputs.
-4. Visually inspect every language's rendered UI in real GPU captures.
+settings, save/load screens and help graphics (including all button states), as
+well as any missing UI icons or port-added graphics:
+1. **Prefer AI image generation/editing (`image-cli`) first** for localizing
+   embedded UI text and generating missing icons/buttons/plates so typography
+   and visual craft match the original artwork. Use PIL/code compositing only
+   for mechanical pre/post-processing (region cropping, resizing, alpha-mask
+   restoration, atlas reassembly) or when AI editing is unavailable.
+2. **Visually inspect every image/crop locally before sending it to `image-cli`
+   or any image editing tool.** Never submit unreviewed or sensitive artwork;
+   isolate clean UI crops locally via `vnkit ui slice-regions`.
+3. Preserve original dimensions, transparency, frame alignment and hit areas
+   (`vnkit ui reassemble` supports `preserve_alpha_mask` and automatic
+   resolution matching).
+4. Keep converter-extracted originals (`game/assets/ui/`) separate from
+   localized overrides (`game/assets/ui/<locale>/`) and custom AI-generated UI
+   assets (`game/assets/ui_custom/`) so rebuilding from `original/` never
+   clobbers localized or generated artwork.
+5. Visually inspect every language's rendered UI in real GPU captures and
+   `vnkit ui sheet`.
 
 ---
 
@@ -79,17 +90,20 @@ reinvent tricky low-level plumbing on every port (see [docs/TOOLKIT.md](docs/TOO
 
 | Module | What it provides |
 | --- | --- |
-| `VNTextLabel` + `VNRubyEffect` | Pure-GDScript ruby (furigana) `RichTextLabel` synced with typewriter reveal and wrapping |
+| `VNTextLabel` + `VNRubyEffect` | Pure-GDScript ruby (furigana) `RichTextLabel` with built-in ADV typewriter (`start_typing`/`finish_typing`/`[w]`/`[wc]`), read/unread colors, and outline/shadow style presets |
 | `VNText` | Neutral inline markup (`[ruby]`, `[br]`, `[w=N]`, `[wc]`, `[b]`, `[i]`, `[color]`, `[size]`, `[name]`, `[var=k]`) + safe bracket escaping + typing plans |
 | `VNLocalization` | Flat `<dir>/<locale>.json` loader, live switching, fallback chain, `__var.*` defaults, `missing_ids()`, and `ResourceLoader`-safe localized UI asset resolution (`resolve_asset` / `load_texture`) |
-| `VNTextureButton` | Thin `TextureButton` helper that slices 2/3/4-state horizontal or vertical UI button strips into `AtlasTexture`s and auto-refreshes localized textures on `VNLocalization.locale_changed` |
+| `VNTextureButton` | Thin `TextureButton` helper for 2/3/4-state strips (`apply_strip`), arbitrary atlas rects (`apply_regions`), `StyleBoxTexture` creation, localized textures, and localized tooltips |
+| `VNSettingsBinder` | Declarative bridge syncing `VNProfile` settings (text speed, instant display, outline/shadow, bus volumes & mutes, custom keys) live into `VNAudio`, `VNTextLabel`, and callbacks |
+| `VNViewportLayout` | Dynamic viewport/window layout switcher (e.g. `1280×720` ↔ `1280×900` dialogue outside screen, `4:3` ↔ `16:9`) with `safe_rect` alignment |
 | `VNStorage` | Atomic `.tmp`→rename UTF-8 JSON/text I/O using Unicode-safe `user://` paths |
 | `VNSaveStore` | Title-agnostic save slots (`0..N` + named slots like `quicksave`), PNG thumbnails, corrupt-slot isolation |
 | `VNProfile` | Persistent cross-playthrough `profile.json`: freeform `settings`, batched `read_ids`, generic `unlocks` (`cg`, `bgm`, `scene`, `ending`), and global `flags` (`sf.*`) |
 | `VNAudio` | Category buses (`BGM`, `BGS`, `SE`, `Voice`), crossfading BGM/BGS with `loop_offset`, one-shot SE pool + managed SE channels (loop/fade/live volume), multi-channel voices, full `export_state`/`restore_state`, and exit cleanup |
-| `VNFonts` | Cached locale-aware `SystemFont` chains (`ja`, `ko`, `zh`, `zh-Hant`, `en`), `clear_cache()` auto-cleanup, and runtime `missing_chars()` glyph checks |
+| `VNFonts` | Cached locale-aware `SystemFont` chains (`ja`, `ko`, `zh`, `zh-Hant`, `en`), `bundled_with_fallback()` for UI/script fonts, `clear_cache()` auto-cleanup, and runtime `missing_chars()` glyph checks |
 | `VNRNG` | Deterministic serialisable PRNG |
-| `PortKit` + `PortSmokeRunner` | Non-intrusive autoload for isolated `--smoke` tests, `wait_until` / `capture_when` / synthetic input helpers, and real GPU `--capture-dir` screenshots |
+| `PortKit` + `PortSmokeRunner` | Non-intrusive autoload for isolated `--smoke` tests, auto-cleanup hooks (`register_cleanup` + auto `VNAudio` cleanup), `wait_until` / `poll_until` / `click_until` / `capture_when`, `--capture-only` fast mode, and real GPU `--capture-dir` screenshots |
+| `scaffold/` (`VNScreenStack`, `VNGalleryCatalog`, `VNSavePager`, `VNSettingsSchema`) | Opt-in headless controllers for Title↔ADV↔Overlays↔Gallery routing, paginated saves with overwrite checks, CG/scene/BGM/movie catalogs, and multi-tab config screens |
 
 Use whichever primitives fit the title; skip, wrap, or adapt any piece freely.
 
@@ -148,18 +162,22 @@ Use whichever primitives fit the title; skip, wrap, or adapt any piece freely.
 
 # Real GPU PNG captures (windowed OpenGL3 — never use --headless for screenshots)
 ./scripts/capture.sh --out build/captures
+./scripts/capture.sh --out build/captures --fast
 ./scripts/capture.sh --out build/captures --case <name> --exported
 
-# Check PNG non-blankness or optional original-vs-port pixel diff
-uv run --project tools vnkit inspect-image build/captures/title.png --json
+# Check PNG non-blankness, decoder artifacts, or optional original-vs-port pixel diff
+uv run --project tools vnkit inspect-image build/captures/title.png --check-artifacts --json
 uv run --project tools vnkit compare-images ref.png build/captures/title.png --diff-out build/diff.png
 
-# Localized UI image checks & checkerboard comparison sheet
+# Localized UI atlas slice -> image-cli edit -> reassemble -> check & sheet
+uv run --project tools vnkit ui slice-regions --source game/assets/ui/cfg.png --regions tools/cfg_regions.json --out-dir build/ui_crops
+uv run --project tools vnkit ui reassemble --source game/assets/ui/cfg.png --regions tools/cfg_regions.json --edits-dir build/ui_edits_ko --out game/assets/ui/ko/cfg.png
 uv run --project tools vnkit ui check --ui game/assets/ui
 uv run --project tools vnkit ui sheet --ui game/assets/ui --locale ko --out build/ui_sheet_ko.png --include-diff
 
-# Bundled font glyph coverage check (TTF/OTF/TTC under game/assets/fonts/)
+# Bundled font glyph coverage check (supports optional game/assets/fonts/fonts.json) & asset size audit
 uv run --project tools vnkit check-fonts --data game/data --fonts game/assets/fonts
+uv run --project tools vnkit assets audit --root . --top 15
 
 # Translation CSV workbench (auto-includes game/data/text_meta.json context if present)
 uv run --project tools vnkit text export-csv --data game/data --out build/translations.csv

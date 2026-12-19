@@ -22,7 +22,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from . import __version__, check, fontcheck, imagediff, uiassets
+from . import __version__, assetcheck, check, fontcheck, imagediff, uiassets
 from .texttable import export_csv, import_csv, load_tables
 from .xp3 import XP3Error, extract_xp3, pack_directory
 
@@ -83,10 +83,38 @@ def build_parser() -> argparse.ArgumentParser:
     pu_s.add_argument("--json", action="store_true", help="Emit structured JSON summary.")
     pu_s.set_defaults(func=_cmd_ui_sheet)
 
+    pu_sl = ui_sub.add_parser("slice-regions", help="Crop named regions out of a UI atlas PNG for image-cli localization.")
+    pu_sl.add_argument("--source", required=True, help="Source UI atlas PNG path.")
+    pu_sl.add_argument("--regions", required=True, help="JSON spec listing named {name, x, y, w, h} regions.")
+    pu_sl.add_argument("--out-dir", required=True, help="Output directory for cropped region PNGs.")
+    pu_sl.add_argument("--json", action="store_true", help="Emit structured JSON summary.")
+    pu_sl.set_defaults(func=_cmd_ui_slice_regions)
+
+    pu_re = ui_sub.add_parser("reassemble", help="Paste localized region PNGs back into a copy of a UI atlas PNG.")
+    pu_re.add_argument("--source", required=True, help="Original UI atlas PNG path.")
+    pu_re.add_argument("--regions", required=True, help="JSON spec listing named {name, x, y, w, h} regions.")
+    pu_re.add_argument("--edits-dir", required=True, help="Directory containing localized <name>.png crops.")
+    pu_re.add_argument("--out", required=True, help="Output localized atlas PNG path.")
+    pu_re.add_argument("--json", action="store_true", help="Emit structured JSON summary.")
+    pu_re.set_defaults(func=_cmd_ui_reassemble)
+
+    # assets
+    p = sub.add_parser("assets", help="Inspect asset sizes and heuristic unreferenced asset candidates.")
+    assets_sub = p.add_subparsers(dest="assets_command", required=True)
+    pa_a = assets_sub.add_parser("audit", help="Report asset size breakdown, largest files, and unreferenced candidates.")
+    pa_a.add_argument("--root", default=".", help="Project root (default: current directory).")
+    pa_a.add_argument("--assets", help="Assets directory override (default: <root>/game/assets).")
+    pa_a.add_argument("--data", help="Data directory override (default: <root>/game/data).")
+    pa_a.add_argument("--scripts", help="Scripts/scenes directory override (default: <root>/game).")
+    pa_a.add_argument("--top", type=int, default=15, help="Number of largest files to list (default: 15).")
+    pa_a.add_argument("--json", action="store_true", help="Emit structured JSON report.")
+    pa_a.set_defaults(func=_cmd_assets_audit)
+
     # check-fonts
     p = sub.add_parser("check-fonts", help="Check bundled TTF/OTF/TTC glyph coverage against text/<locale>.json tables.")
     p.add_argument("--data", default="game/data", help="Game data directory containing text/ (default: game/data).")
     p.add_argument("--fonts", default="game/assets/fonts", help="Bundled font file or directory (default: game/assets/fonts).")
+    p.add_argument("--config", help="Optional fonts.json config override (default: <fonts>/fonts.json if present).")
     p.add_argument("--locales", help="Optional comma-separated locales to check.")
     p.add_argument("--json", action="store_true", help="Emit structured JSON diagnostics.")
     p.set_defaults(func=_cmd_check_fonts)
@@ -95,6 +123,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("inspect-image", help="Check PNG screenshot dimensions and reject blank/uniform captures.")
     p.add_argument("image", help="PNG path to inspect.")
     p.add_argument("--allow-uniform", action="store_true", help="Allow single-colour images without failing.")
+    p.add_argument("--check-artifacts", action="store_true", help="Run heuristic checks for RLE streaking / horizontal stripe corruption.")
     p.add_argument("--json", action="store_true", help="Emit structured JSON output.")
     p.set_defaults(func=_cmd_inspect_image)
 
@@ -229,6 +258,59 @@ def _cmd_ui_sheet(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_ui_slice_regions(args: argparse.Namespace) -> int:
+    summary = uiassets.slice_ui_regions(
+        Path(args.source),
+        Path(args.regions),
+        Path(args.out_dir),
+    )
+    if args.json:
+        print(json.dumps({"ok": True, **summary}, ensure_ascii=False))
+    else:
+        print(f"sliced {summary['count']} region(s) from {summary['source']} -> {summary['out_dir']}")
+    return 0
+
+
+def _cmd_ui_reassemble(args: argparse.Namespace) -> int:
+    summary = uiassets.reassemble_ui_regions(
+        Path(args.source),
+        Path(args.regions),
+        Path(args.edits_dir),
+        Path(args.out),
+    )
+    if args.json:
+        print(json.dumps({"ok": True, **summary}, ensure_ascii=False))
+    else:
+        print(
+            f"reassembled {len(summary['applied'])} region(s) -> {summary['out']} "
+            f"({summary['width']}x{summary['height']}, {len(summary['skipped'])} skipped)"
+        )
+    return 0
+
+
+def _cmd_assets_audit(args: argparse.Namespace) -> int:
+    report = assetcheck.audit_assets(
+        Path(args.root),
+        assets_dir=Path(args.assets) if args.assets else None,
+        data_dir=Path(args.data) if args.data else None,
+        scripts_dir=Path(args.scripts) if args.scripts else None,
+        top=args.top,
+    )
+    if args.json:
+        print(json.dumps({"ok": True, **asdict(report)}, ensure_ascii=False))
+        return 0
+    mb = report.total_bytes / (1024 * 1024)
+    print(f"assets: {report.total_files} file(s), {mb:.2f} MiB under {report.assets_dir}")
+    for cat, stats in sorted(report.by_category.items(), key=lambda kv: -kv[1]["bytes"]):
+        print(f"  [{cat}] {stats['files']} file(s), {stats['bytes'] / (1024 * 1024):.2f} MiB")
+    if report.unreferenced_candidates:
+        umb = report.unreferenced_bytes / (1024 * 1024)
+        print(
+            f"unreferenced candidates (heuristic): {len(report.unreferenced_candidates)} file(s), {umb:.2f} MiB"
+        )
+    return 0
+
+
 def _cmd_check_fonts(args: argparse.Namespace) -> int:
     tables = load_tables(Path(args.data))
     if not tables:
@@ -237,6 +319,7 @@ def _cmd_check_fonts(args: argparse.Namespace) -> int:
         tables,
         Path(args.fonts),
         locales=_parse_csv_list(args.locales),
+        config_path=Path(args.config) if getattr(args, "config", None) else None,
     )
     if args.json:
         print(json.dumps({"ok": report.ok, **asdict(report)}, ensure_ascii=False))
@@ -253,19 +336,24 @@ def _cmd_check_fonts(args: argparse.Namespace) -> int:
         total_missing = sum(len(v) for v in report.missing_by_locale.values())
         print(f"font check failed: {total_missing} missing glyph(s), {len(report.errors)} error(s)")
         return 1
-    print(f"font check ok: {len(report.fonts_by_locale)} locale(s) covered")
+    skipped = f", {len(report.skipped_locales)} skipped" if report.skipped_locales else ""
+    print(f"font check ok: {len(report.fonts_by_locale)} locale(s) covered{skipped}")
     return 0
 
 
 def _cmd_inspect_image(args: argparse.Namespace) -> int:
-    info = imagediff.inspect_png(Path(args.image))
-    ok = (not info["is_blank"]) or bool(args.allow_uniform)
+    check_art = bool(getattr(args, "check_artifacts", False))
+    info = imagediff.inspect_png(Path(args.image), check_artifacts=check_art)
+    artifact_warnings = info.get("artifact_warnings", []) if check_art else []
+    ok = ((not info["is_blank"]) or bool(args.allow_uniform)) and not artifact_warnings
     payload = {"ok": ok, **info}
     if args.json:
         print(json.dumps(payload, ensure_ascii=False))
     else:
-        status = "ok" if ok else "blank"
+        status = "ok" if ok else ("artifact" if artifact_warnings else "blank")
         print(f"{status}: {info['width']}x{info['height']} uniform={info['uniform']} colors={info['distinct_colors_sampled']}")
+        for w in artifact_warnings:
+            print(f"warning: {w}", file=sys.stderr)
     return 0 if ok else 1
 
 
