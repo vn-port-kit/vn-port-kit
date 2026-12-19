@@ -52,6 +52,10 @@ def test_ui_check_supports_per_locale_and_base_override_layouts(tmp_path):
     assert report_b.ok
     assert report_b.checked_pairs == 1
     assert report_b.missing_overrides["ko"] == 1  # btn/icon.png intentionally not overridden
+    assert any(
+        "ui[ko]" in w and "no localized override" in w and "btn/icon.png" in w
+        for w in report_b.warnings
+    )
 
 
 def test_ui_check_detects_size_mismatch_alpha_flattening_orphans_and_grid(tmp_path):
@@ -102,3 +106,32 @@ def test_ui_comparison_sheet_and_cli(tmp_path, capsys):
     info = imagediff.inspect_png(out_sheet)
     assert info["is_blank"] is False
     assert info["width"] == payload["width"] and info["height"] == payload["height"]
+
+
+def test_ui_check_and_project_check_warn_softly_on_missing_overrides(tmp_path, capsys):
+    # Project with 2 reference UI PNGs in ja/ and only 1 override in ko/:
+    # both `vnkit ui check` and `vnkit check` succeed (exit 0) with a soft warning.
+    (tmp_path / "game" / "data" / "text").mkdir(parents=True)
+    (tmp_path / "project.godot").write_text(
+        '[application]\nconfig/name="Sample"\nrun/main_scene="res://game/main.tscn"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "game" / "main.tscn").write_text("[gd_scene format=3]\n", encoding="utf-8")
+    (tmp_path / "game" / "data" / "text" / "ja.json").write_text('{"a": "はい"}', encoding="utf-8")
+    (tmp_path / "game" / "data" / "text" / "ko.json").write_text('{"a": "예"}', encoding="utf-8")
+
+    ui = tmp_path / "game" / "assets" / "ui"
+    _write_transparent_btn(ui / "ja" / "btn_start.png", 24, 12, (30, 80, 180))
+    _write_transparent_btn(ui / "ja" / "btn_load.png", 24, 12, (60, 80, 180))
+    _write_transparent_btn(ui / "ko" / "btn_start.png", 24, 12, (40, 160, 90))
+
+    assert cli_main(["ui", "check", "--ui", str(ui), "--default-locale", "ja", "--json"]) == 0
+    ui_out = json.loads(capsys.readouterr().out)
+    assert ui_out["ok"] is True
+    assert ui_out["missing_overrides"] == {"ko": 1}
+    assert any("btn_load.png" in w and "no localized override" in w for w in ui_out["warnings"])
+
+    assert cli_main(["check", "--root", str(tmp_path), "--default-locale", "ja", "--json"]) == 0
+    chk_out = json.loads(capsys.readouterr().out)
+    assert chk_out["ok"] is True
+    assert any("btn_load.png" in w and "no localized override" in w for w in chk_out["warnings"])

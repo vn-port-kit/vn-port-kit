@@ -348,7 +348,16 @@ def check_ui_assets(
             for warn in pair.warnings:
                 report.warnings.append(f"ui[{loc}] {rel}: {warn}")
         if ref_pngs:
-            report.missing_overrides[loc] = max(0, len(ref_pngs) - matched)
+            missing_rels = sorted(rel for rel in ref_pngs if rel not in files)
+            missing = len(missing_rels)
+            report.missing_overrides[loc] = missing
+            if missing > 0:
+                sample = ", ".join(missing_rels[:5])
+                more = "" if missing <= 5 else f" (+{missing - 5})"
+                report.warnings.append(
+                    f"ui[{loc}]: {missing} reference image(s) have no localized override "
+                    f"(ok if text-free): {sample}{more}"
+                )
 
     return report
 

@@ -37,7 +37,10 @@ choices, branches, session/system flags (`sf.*`), endings, unlocks, artwork,
 audio, movies, resolution/aspect ratio, gameplay mechanics and distinctive UI
 (title screen, HUD, textbox, choices, menus, mini-games). **Design `game/` in
 Godot directly around the original's real structure** instead of flattening it
-into a generic template.
+into a generic template. When the original provides UI artwork, button strips,
+frames or layout coordinates, reconstruct them with textured Godot controls
+(`TextureButton` / `VNTextureButton` / `TextureRect` / `NinePatchRect`) rather
+than substituting generic Godot `Panel`/`Button`/`StyleBoxFlat` widgets.
 
 ### 5. Keep `original/` read-only and reproducible
 - If `original/` contains no game files, ask the user to place them there and
@@ -79,6 +82,7 @@ reinvent tricky low-level plumbing on every port (see [docs/TOOLKIT.md](docs/TOO
 | `VNTextLabel` + `VNRubyEffect` | Pure-GDScript ruby (furigana) `RichTextLabel` synced with typewriter reveal and wrapping |
 | `VNText` | Neutral inline markup (`[ruby]`, `[br]`, `[w=N]`, `[wc]`, `[b]`, `[i]`, `[color]`, `[size]`, `[name]`, `[var=k]`) + safe bracket escaping + typing plans |
 | `VNLocalization` | Flat `<dir>/<locale>.json` loader, live switching, fallback chain, `__var.*` defaults, `missing_ids()`, and `ResourceLoader`-safe localized UI asset resolution (`resolve_asset` / `load_texture`) |
+| `VNTextureButton` | Thin `TextureButton` helper that slices 2/3/4-state horizontal or vertical UI button strips into `AtlasTexture`s and auto-refreshes localized textures on `VNLocalization.locale_changed` |
 | `VNStorage` | Atomic `.tmp`→rename UTF-8 JSON/text I/O using Unicode-safe `user://` paths |
 | `VNSaveStore` | Title-agnostic save slots (`0..N` + named slots like `quicksave`), PNG thumbnails, corrupt-slot isolation |
 | `VNProfile` | Persistent cross-playthrough `profile.json`: freeform `settings`, batched `read_ids`, generic `unlocks` (`cg`, `bgm`, `scene`, `ending`), and global `flags` (`sf.*`) |
@@ -115,6 +119,10 @@ Use whichever primitives fit the title; skip, wrap, or adapt any piece freely.
    so `vnkit text export-csv` / `import-csv` works cleanly.
 4. **Build real VN/game UX faithfully.** Pay attention to details players
    expect in visual novels and dating sims:
+   - original UI artwork, button state strips, exact screen framing, and
+     readable typography/contrast (avoid generic `Panel`/`Button`/`StyleBoxFlat`
+     fallbacks when original UI assets exist; inspect rendered captures for
+     alignment, legibility, framing, and original feel);
    - exact sprite coordinates/scales/layered expressions & lip-sync/blinks if present;
    - BGM intro + loop points (`loop_offset`), looping ambient BGS, per-character voice volumes;
    - hide-UI toggle, auto mode (including `[wc]` pauses), skip-read, backlog with voice replay, quick save/load, save overwrite confirmation, paginated slots, CG diff grouping & scene replay when present in the original.

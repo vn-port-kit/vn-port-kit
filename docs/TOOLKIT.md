@@ -17,6 +17,10 @@ from any scene under `game/`.
   - `set_locale(loc) -> bool`, `get_locale()`, `available_locales()`, `default_locale()`, signal `locale_changed(locale)`.
   - `text(id, loc = "") -> String`, `has(id, loc = "") -> bool`, `var_defaults() -> Dictionary` (`__var.<key>` entries), `missing_ids() -> PackedStringArray`.
   - Localized UI/asset resolution (uses `ResourceLoader.exists()` for exported `.pck` safety): `setup_ui_assets(ui_dir)`, `resolve_asset(rel_path, loc = "", base_dir = "")`, `has_asset(...)`, `load_texture(...)` — checks `<ui_dir>/<locale>/<rel>` → `<ui_dir>/<default_locale>/<rel>` → `<ui_dir>/<rel>`.
+- **`VNTextureButton`** (`addons/vnkit/vn_texture_button.gd`)
+  - `TextureButton` helper for slicing original multi-state UI button strips (2-, 3-, or 4-state horizontal or vertical) into `AtlasTexture`s (`texture_normal`, `texture_hover`, `texture_pressed`, optional `texture_disabled`).
+  - `apply_strip(tex, state_count = 3, horizontal = true)`: slices `tex` into state frames, keeps native texture sizing (`ignore_texture_size = false`), and clears stale textures safely when `tex == null`.
+  - `bind_localized_strip(asset_path, state_count = 3, horizontal = true, loc = null)`: resolves and loads `asset_path` via `VNLocalization`, applies the strip, and reconnects cleanly to `locale_changed` (auto-disconnects on `_exit_tree()`).
 - **`VNText`** (`addons/vnkit/vn_text.gd`)
   - Neutral markup: `[br]`, `[w=300]` / `[w]`, `[wc]`, `[ruby=reading]base[/ruby]`, `[b]`, `[i]`, `[color=#rrggbb]`, `[size=32]`, `[name]`, `[var=key]`, `\[`/`\]`, `[lb]`/`[rb]`/`[bs]`.
   - `VNText.resolve(markup, vars)`: interpolates variables safely (escapes brackets, strips `.0` on whole JSON floats).
