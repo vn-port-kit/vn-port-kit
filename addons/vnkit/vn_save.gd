@@ -15,8 +15,14 @@ var max_slots: int = 100
 ## version are marked `"incompatible"` instead of loading.
 var version: String = ""
 var strict_version: bool = false
+## Optional title-owned save state schema version (`0` = unversioned).
+## When `> 0`, saves record `state_version`, newer saves are marked
+## `"incompatible"`, and older saves pass through the callback registered via
+## [method set_migrator].
+var state_version: int = 0
 
 var _save_dir: String = "user://saves"
+var _migrator: Callable = Callable()
 
 
 ## Configures save storage location, maximum numbered slot count and optional version check.
@@ -26,6 +32,17 @@ func setup(p_user_dir: String, p_max_slots: int = 100, p_version: String = "", p
 	version = p_version
 	strict_version = p_strict_version
 	_save_dir = user_dir.path_join("saves")
+
+
+## Registers an optional save state migrator / sanitizer callback:
+## `func(state: Dictionary, from_state_version: int, meta: Dictionary) -> Variant`.
+## Returning a [Dictionary] replaces the loaded `state`; returning `null` marks
+## the save `"incompatible"`. When `target_state_version > 0`, the migrator runs
+## only for older saves (`saved_state_version < target_state_version`); when `0`,
+## it runs on every load.
+func set_migrator(migrator: Callable, target_state_version: int = 0) -> void:
+	_migrator = migrator
+	state_version = maxi(0, target_state_version)
 
 
 func save_dir() -> String:
@@ -203,6 +220,8 @@ func _write_record(path: String, thumb: String, slot_key: Variant, state: Dictio
 		"meta": clean_meta,
 		"state": state.duplicate(true),
 	}
+	if state_version > 0:
+		record["state_version"] = state_version
 	return VNStorage.write_json(path, record)
 
 
@@ -217,6 +236,8 @@ func _read_valid_record(path: String) -> Dictionary:
 	if not (meta is Dictionary):
 		return {}
 	if record.has("schema") and not _is_number(record["schema"]):
+		return {}
+	if record.has("state_version") and not _is_number(record["state_version"]):
 		return {}
 	if _is_version_mismatch(meta as Dictionary):
 		return {}
@@ -236,6 +257,8 @@ func _inspect_record(path: String, slot_key: Variant) -> Dictionary:
 		return _status_info(slot_key, "corrupt", "", 0.0, "", {})
 	if d.has("schema") and not _is_number(d["schema"]):
 		return _status_info(slot_key, "corrupt", "", 0.0, "", {})
+	if d.has("state_version") and not _is_number(d["state_version"]):
+		return _status_info(slot_key, "corrupt", "", 0.0, "", {})
 	if d.has("saved_at_text") and not (d["saved_at_text"] is String):
 		return _status_info(slot_key, "corrupt", "", 0.0, "", {})
 	var meta: Dictionary = d.get("meta", {}) as Dictionary
@@ -254,6 +277,7 @@ func _inspect_record(path: String, slot_key: Variant) -> Dictionary:
 		"valid": true,
 		"status": "valid",
 		"saved_version": saved_version,
+		"state_version": int(migrated.get("state_version", 0)),
 		"saved_at": saved_at,
 		"saved_at_text": saved_at_text,
 		"meta": migrated.get("meta", meta) if migrated.get("meta") is Dictionary else meta,
@@ -273,6 +297,18 @@ func _migrate(record: Dictionary) -> Dictionary:
 	var schema: int = int(record.get("schema", 1))
 	if schema > SAVE_SCHEMA:
 		return {}
+	var saved_state_version: int = int(record.get("state_version", 0))
+	if state_version > 0 and saved_state_version > state_version:
+		return {}
+	if _migrator.is_valid() and (state_version <= 0 or saved_state_version < state_version):
+		var meta_copy: Dictionary = (record.get("meta", {}) as Dictionary).duplicate(true)
+		var state_copy: Dictionary = (record["state"] as Dictionary).duplicate(true)
+		var migrated_state: Variant = _migrator.call(state_copy, saved_state_version, meta_copy)
+		if not (migrated_state is Dictionary):
+			return {}
+		record["state"] = migrated_state
+	if state_version > 0:
+		record["state_version"] = state_version
 	record["schema"] = SAVE_SCHEMA
 	return record
 

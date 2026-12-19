@@ -55,6 +55,7 @@ from any scene under `game/`.
   - Atomic `.tmp` → rename I/O: `write_json(path, data, pretty)`, `read_json(path)`, `write_text(path, text)`, `read_text(path, fallback)`, `ensure_dir(path)`, `remove_file(path)`, `remove_dir(path)`.
 - **`VNSaveStore`** (`addons/vnkit/vn_save.gd`)
   - `setup(user_dir, max_slots = 100, version = "", strict_version = false)`.
+  - `set_migrator(migrator, target_state_version = 0)`: optional `func(state, from_state_version, meta) -> Variant` callback to upgrade or sanitize legacy save states on load (returning `null` or loading a newer `state_version` marks the slot `"incompatible"`).
   - Numbered slots `0..max_slots`: `save_slot`, `load_slot`, `delete_slot`, `slot_info`, `list_slots(start, end)`, `latest_slot()`, `has_any()`, `load_thumbnail` / `load_thumbnail_texture`.
   - Named slots (quick saves, clear data, checkpoints, stored under `named_<key>.json` so they never collide with numbered slots): `save_named(name, state, meta, thumb)`, `load_named(name)`, `delete_named(name)`, `named_info(name)`.
   - Stores arbitrary title-owned `state` and `meta` dictionaries with corrupt-slot isolation.

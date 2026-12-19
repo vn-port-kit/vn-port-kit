@@ -97,7 +97,7 @@ reinvent tricky low-level plumbing on every port (see [docs/TOOLKIT.md](docs/TOO
 | `VNSettingsBinder` | Declarative bridge syncing `VNProfile` settings (text speed, instant display, outline/shadow, bus volumes & mutes, custom keys) live into `VNAudio`, `VNTextLabel`, and callbacks |
 | `VNViewportLayout` | Dynamic viewport/window layout switcher (e.g. `1280×720` ↔ `1280×900` dialogue outside screen, `4:3` ↔ `16:9`) with `safe_rect` alignment |
 | `VNStorage` | Atomic `.tmp`→rename UTF-8 JSON/text I/O using Unicode-safe `user://` paths |
-| `VNSaveStore` | Title-agnostic save slots (`0..N` + named slots like `quicksave`), PNG thumbnails, corrupt-slot isolation |
+| `VNSaveStore` | Title-agnostic save slots (`0..N` + named slots like `quicksave`), PNG thumbnails, corrupt-slot isolation, and optional `state_version` migration (`set_migrator`) |
 | `VNProfile` | Persistent cross-playthrough `profile.json`: freeform `settings`, batched `read_ids`, generic `unlocks` (`cg`, `bgm`, `scene`, `ending`), and global `flags` (`sf.*`) |
 | `VNAudio` | Category buses (`BGM`, `BGS`, `SE`, `Voice`), crossfading BGM/BGS with `loop_offset`, one-shot SE pool + managed SE channels (loop/fade/live volume), multi-channel voices, full `export_state`/`restore_state`, and exit cleanup |
 | `VNFonts` | Cached locale-aware `SystemFont` chains (`ja`, `ko`, `zh`, `zh-Hant`, `en`), `bundled_with_fallback()` for UI/script fonts, `clear_cache()` auto-cleanup, and runtime `missing_chars()` glyph checks |
@@ -130,7 +130,11 @@ Use whichever primitives fit the title; skip, wrap, or adapt any piece freely.
 3. **Write a deterministic converter (`tools/build_<title>.py`)** and get a
    playable vertical slice early, then scale to full content. Keep text IDs
    stable across rebuilds and keep all story/UI text in `game/data/text/<locale>.json`
-   so `vnkit text export-csv` / `import-csv` works cleanly.
+   so `vnkit text export-csv` / `import-csv` works cleanly. Exhaustively scan
+   every original script and fail the build on unrecognized opcodes, command
+   suffixes/variants, or broken asset/label references (use an explicit,
+   documented allowlist for intentionally ignored commands) rather than
+   silently dropping them.
 4. **Build real VN/game UX faithfully.** Pay attention to details players
    expect in visual novels and dating sims:
    - original UI artwork, button state strips, exact screen framing, and
@@ -146,7 +150,13 @@ Use whichever primitives fit the title; skip, wrap, or adapt any piece freely.
    Implement `func port_smoke(runner: PortSmokeRunner) -> void` on your main
    scene (`game/main.tscn`) to exercise:
    - startup, key routes/branches, failure/ending paths, and persistent `sf.*` unlocks;
-   - save/load/autosave round-trips inside `runner.user_dir`;
+   - cross-mode state transitions (e.g. scene replay → title → new game,
+     overlay/flashback → next background, slot/layer moves) and multi-step
+     auto-advance invariants verifying no stuck fades, overlays, choices, or
+     orphan sprites;
+   - save/load/autosave round-trips inside `runner.user_dir`, including
+     migrating/sanitizing legacy save states (`VNSaveStore.set_migrator`) when
+     the save schema evolves;
    - language switching with zero missing texts or assets;
    - `await runner.capture("<screen_name>")` for every distinctive screen, menu,
      overlay and locale you want visually checked.

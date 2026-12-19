@@ -147,3 +147,58 @@ func test_save_store_named_isolation_corrupt_types_and_strict_unversioned() -> v
 	prof.setup(_dir, {"vol": 1.0})
 	assert_almost_eq(float(prof.get_setting("vol")), 0.5, 0.001)
 	assert_eq(prof.read_count(), 0)
+
+
+func test_save_store_state_migration_and_future_version_guard() -> void:
+	# Write a legacy v0 save (no state_version) with stale display state.
+	var v0 := VNSaveStore.new()
+	v0.setup(_dir, 10, "1.0.0", false)
+	assert_true(v0.save_slot(1, {"scene": "ch1", "overlay": "flash_stuck"}, {"chapter": "Ch1"}))
+
+	# Load with v2 migrator: migrates v0 -> v2 and strips stale overlay.
+	var calls: Array[int] = []
+	var v2 := VNSaveStore.new()
+	v2.setup(_dir, 10, "1.1.0", false)
+	v2.set_migrator(func(state: Dictionary, from_ver: int, _meta: Dictionary) -> Variant:
+		calls.append(from_ver)
+		if bool(state.get("reject_me", false)):
+			return null
+		if from_ver < 2:
+			state.erase("overlay")
+			state["migrated_from"] = from_ver
+		return state
+	, 2)
+
+	var info: Dictionary = v2.slot_info(1)
+	assert_eq(str(info["status"]), "valid")
+	assert_eq(int(info["state_version"]), 2)
+	var loaded: Dictionary = v2.load_slot(1)
+	assert_false((loaded["state"] as Dictionary).has("overlay"))
+	assert_eq(int((loaded["state"] as Dictionary)["migrated_from"]), 0)
+	assert_eq(int(loaded["state_version"]), 2)
+	assert_true(calls.size() >= 1 and calls[0] == 0)
+
+	# Fresh v2 save skips migrator on reload.
+	calls.clear()
+	assert_true(v2.save_slot(2, {"scene": "ch2"}))
+	var fresh: Dictionary = v2.load_slot(2)
+	assert_eq(str((fresh["state"] as Dictionary)["scene"]), "ch2")
+	assert_eq(calls.size(), 0)
+
+	# Migrator returning null marks save incompatible.
+	assert_true(v0.save_slot(3, {"reject_me": true}))
+	assert_eq(str(v2.slot_info(3)["status"]), "incompatible")
+	assert_true(v2.load_slot(3).is_empty())
+
+	# Newer state_version than store supports is marked incompatible.
+	var v3 := VNSaveStore.new()
+	v3.setup(_dir, 10, "1.2.0", false)
+	v3.set_migrator(func(state: Dictionary, _from_ver: int, _meta: Dictionary) -> Variant: return state, 3)
+	assert_true(v3.save_slot(4, {"scene": "ch3"}))
+	assert_eq(str(v2.slot_info(4)["status"]), "incompatible")
+	assert_true(v2.load_slot(4).is_empty())
+
+	# Corrupt state_version type isolates as corrupt.
+	VNStorage.write_text(v2.save_path(5), '{"state":{},"meta":{},"state_version":"bad"}')
+	assert_eq(str(v2.slot_info(5)["status"]), "corrupt")
+	assert_true(v2.load_slot(5).is_empty())
