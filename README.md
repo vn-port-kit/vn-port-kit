@@ -14,6 +14,23 @@ Instead of forcing every visual novel or dating sim through a rigid opcode VM or
 
 [Agent rules](AGENTS.md) · [Toolkit reference](docs/TOOLKIT.md) · [Design](docs/DESIGN.md)
 
+## Standard porting prompt
+
+Place the original game files in `original/`, adjust the bracketed (`[...]`) fields below, and send this prompt to your AI agent:
+
+```text
+Port the game in original/ into a standalone Godot 4 build following AGENTS.md.
+
+- Target languages: [Japanese (original), Korean] (or "Original language only")
+- Target platforms: [macOS, Windows]
+- Requirements:
+  1. Start with static inspection and record a checklist of original screens, options, shortcuts, script commands, and endings/extras in game/PORT_NOTES.md before coding.
+  2. Faithfully recreate original UI artwork, layout, options, shortcuts, save/load, and backlog with full runtime wiring.
+  3. Localize baked UI text and create missing UI graphics with image-cli, visually inspecting isolated UI-only crops locally first so no NSFW or sensitive artwork is ever sent.
+  4. Visually inspect legacy decoder output, localized UI, and key screens via real GPU captures (./scripts/capture.sh), and finish with ./scripts/verify.sh and ./scripts/export.sh (including isolated native smoke testing on locally runnable OSes).
+  5. Never commit or push original inputs or ported game files, and clearly separate verified evidence from unverified/pending targets in the final report.
+```
+
 ## What is in the kit
 
 - **Opt-in GDScript primitives (`addons/vnkit/`):**
