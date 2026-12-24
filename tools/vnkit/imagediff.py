@@ -290,14 +290,36 @@ def inspect_png(path: Path, *, check_artifacts: bool = False) -> dict:
     return result
 
 
+def parse_region(raw: str) -> tuple[int, int, int, int]:
+    """Parses `'x,y,w,h'` into an integer `(x, y, w, h)` tuple."""
+    parts = [p.strip() for p in raw.split(",")]
+    if len(parts) != 4:
+        raise ValueError(f"invalid region {raw!r}: expected 'x,y,w,h'")
+    try:
+        x, y, w, h = (int(p) for p in parts)
+    except ValueError as exc:
+        raise ValueError(f"invalid region {raw!r}: values must be integers") from exc
+    if x < 0 or y < 0 or w <= 0 or h <= 0:
+        raise ValueError(f"invalid region {raw!r}: x/y must be >= 0 and w/h must be > 0")
+    return x, y, w, h
+
+
 def compare_png(
     reference: Path,
     actual: Path,
     *,
     pixel_tolerance: int = 0,
+    region: tuple[int, int, int, int] | None = None,
     diff_out: Path | None = None,
+    overlay_out: Path | None = None,
 ) -> dict:
-    """Compares two PNG screenshots and returns objective pixel metrics."""
+    """Compares two PNG screenshots and returns objective pixel metrics.
+
+    When `region=(x, y, w, h)` is given, restricts metrics and outputs to that
+    sub-rectangle. When `overlay_out` is given, writes a red/cyan registration
+    overlay where matching pixels are neutral gray, reference-only edges glow
+    cyan, and actual-only edges glow red (making 1-2 px misalignments obvious).
+    """
     if pixel_tolerance < 0 or pixel_tolerance > 255:
         raise ValueError("pixel_tolerance must be between 0 and 255")
     rw, rh, ref_px = decode_png_rgba(reference)
@@ -317,44 +339,83 @@ def compare_png(
             "diff_ratio": None,
             "similarity": 0.0,
         }
-    total_pixels = rw * rh
+
+    if region is not None:
+        rx, ry, cw, ch = region
+        if rx < 0 or ry < 0 or cw <= 0 or ch <= 0 or rx + cw > rw or ry + ch > rh:
+            raise ValueError(
+                f"region ({rx},{ry},{cw},{ch}) exceeds image dimensions {rw}x{rh}"
+            )
+    else:
+        rx, ry, cw, ch = 0, 0, rw, rh
+
+    total_pixels = cw * ch
     abs_sum = 0
     sq_sum = 0
     max_diff = 0
     diff_pixels = 0
-    diff_rgba = bytearray(len(ref_px)) if diff_out is not None else None
-    for off in range(0, len(ref_px), 4):
-        dr = abs(ref_px[off] - act_px[off])
-        dg = abs(ref_px[off + 1] - act_px[off + 1])
-        db = abs(ref_px[off + 2] - act_px[off + 2])
-        da = abs(ref_px[off + 3] - act_px[off + 3])
-        abs_sum += dr + dg + db + da
-        sq_sum += dr * dr + dg * dg + db * db + da * da
-        pmax = max(dr, dg, db, da)
-        if pmax > max_diff:
-            max_diff = pmax
-        if pmax > pixel_tolerance:
-            diff_pixels += 1
+    diff_rgba = bytearray(total_pixels * 4) if diff_out is not None else None
+    overlay_rgba = bytearray(total_pixels * 4) if overlay_out is not None else None
+
+    src_stride = rw * 4
+    out_off = 0
+    for y in range(ry, ry + ch):
+        row_base = y * src_stride + rx * 4
+        for x in range(cw):
+            off = row_base + x * 4
+            rr, rg, rb, ra = ref_px[off], ref_px[off + 1], ref_px[off + 2], ref_px[off + 3]
+            ar, ag, ab, aa = act_px[off], act_px[off + 1], act_px[off + 2], act_px[off + 3]
+            dr = abs(rr - ar)
+            dg = abs(rg - ag)
+            db = abs(rb - ab)
+            da = abs(ra - aa)
+            abs_sum += dr + dg + db + da
+            sq_sum += dr * dr + dg * dg + db * db + da * da
+            pmax = max(dr, dg, db, da)
+            if pmax > max_diff:
+                max_diff = pmax
+            changed = pmax > pixel_tolerance
+            if changed:
+                diff_pixels += 1
             if diff_rgba is not None:
-                diff_rgba[off] = 255
-                diff_rgba[off + 1] = 48
-                diff_rgba[off + 2] = 96
-                diff_rgba[off + 3] = 255
-        elif diff_rgba is not None:
-            # Dim matching pixels so differences stand out clearly.
-            diff_rgba[off] = act_px[off] // 3
-            diff_rgba[off + 1] = act_px[off + 1] // 3
-            diff_rgba[off + 2] = act_px[off + 2] // 3
-            diff_rgba[off + 3] = 255
+                if changed:
+                    diff_rgba[out_off] = 255
+                    diff_rgba[out_off + 1] = 48
+                    diff_rgba[out_off + 2] = 96
+                    diff_rgba[out_off + 3] = 255
+                else:
+                    diff_rgba[out_off] = ar // 3
+                    diff_rgba[out_off + 1] = ag // 3
+                    diff_rgba[out_off + 2] = ab // 3
+                    diff_rgba[out_off + 3] = 255
+            if overlay_rgba is not None:
+                lum_ref = ((77 * rr + 150 * rg + 29 * rb) >> 8) * ra // 255
+                lum_act = ((77 * ar + 150 * ag + 29 * ab) >> 8) * aa // 255
+                if not changed:
+                    gray = (lum_ref + lum_act) >> 1
+                    overlay_rgba[out_off] = gray
+                    overlay_rgba[out_off + 1] = gray
+                    overlay_rgba[out_off + 2] = gray
+                    overlay_rgba[out_off + 3] = 255
+                else:
+                    overlay_rgba[out_off] = lum_act
+                    overlay_rgba[out_off + 1] = lum_ref
+                    overlay_rgba[out_off + 2] = lum_ref
+                    overlay_rgba[out_off + 3] = 255
+            out_off += 4
+
     if diff_out is not None and diff_rgba is not None:
-        write_png_rgba(diff_out, rw, rh, bytes(diff_rgba))
+        write_png_rgba(diff_out, cw, ch, bytes(diff_rgba))
+    if overlay_out is not None and overlay_rgba is not None:
+        write_png_rgba(overlay_out, cw, ch, bytes(overlay_rgba))
+
     channels = total_pixels * 4
     mae = abs_sum / channels
     rmse = math.sqrt(sq_sum / channels)
     diff_ratio = diff_pixels / total_pixels
-    return {
-        "width": rw,
-        "height": rh,
+    result = {
+        "width": cw,
+        "height": ch,
         "actual_width": aw,
         "actual_height": ah,
         "dimensions_match": True,
@@ -366,3 +427,6 @@ def compare_png(
         "diff_ratio": round(diff_ratio, 6),
         "similarity": round(1.0 - mae / 255.0, 6),
     }
+    if region is not None:
+        result["region"] = [rx, ry, cw, ch]
+    return result

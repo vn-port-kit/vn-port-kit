@@ -45,6 +45,11 @@ func apply_strip(tex: Texture2D, state_count: int = 3, horizontal: bool = true) 
 	if slice_w <= 0 or slice_h <= 0:
 		_clear_textures()
 		return
+	if (horizontal and (tex_w % count) != 0) or ((not horizontal) and (tex_h % count) != 0):
+		VNLog.warn(
+			"VNTextureButton.apply_strip: %dx%d texture is not evenly divisible by %d (%s); frame slices may drift — use apply_regions() for non-uniform strips"
+			% [tex_w, tex_h, count, "horizontal" if horizontal else "vertical"]
+		)
 
 	var slices: Array[AtlasTexture] = []
 	for i in range(count):
@@ -89,6 +94,44 @@ func apply_regions(tex: Texture2D, regions: Dictionary) -> void:
 	texture_pressed = _atlas_slice(tex, regions.get("pressed", Rect2()))
 	texture_disabled = _atlas_slice(tex, regions.get("disabled", Rect2()))
 	texture_focused = _atlas_slice(tex, regions.get("focused", Rect2()))
+
+
+## Locks this button to exact top-left pixel coordinates without container/anchor drift.
+## When [param explicit_size] is zero, derives dimensions from `texture_normal` (or current `size`).
+## [param origin] converts non-top-left engine anchors (e.g. `Vector2(0.5, 1.0)` for bottom-center)
+## into exact Godot top-left coordinates.
+func place_exact(pos: Vector2, explicit_size: Vector2 = Vector2.ZERO, origin: Vector2 = Vector2.ZERO) -> void:
+	anchor_left = 0.0
+	anchor_top = 0.0
+	anchor_right = 0.0
+	anchor_bottom = 0.0
+	grow_horizontal = Control.GROW_DIRECTION_END
+	grow_vertical = Control.GROW_DIRECTION_END
+
+	var target_size: Vector2 = explicit_size
+	if target_size.x > 0.0 and target_size.y > 0.0:
+		ignore_texture_size = true
+		stretch_mode = TextureButton.STRETCH_SCALE
+	else:
+		ignore_texture_size = false
+		if texture_normal != null:
+			target_size = texture_normal.get_size()
+		elif size.x > 0.0 and size.y > 0.0:
+			target_size = size
+
+	var top_left := Vector2(
+		pos.x - target_size.x * origin.x,
+		pos.y - target_size.y * origin.y,
+	)
+	position = top_left
+	if target_size.x > 0.0 and target_size.y > 0.0:
+		size = target_size
+		custom_minimum_size = target_size
+
+
+## Convenience wrapper applying an exact top-left pixel [Rect2] (`x, y, w, h`).
+func apply_layout_rect(rect: Rect2) -> void:
+	place_exact(rect.position, rect.size, Vector2.ZERO)
 
 
 ## Creates a [StyleBoxTexture] from an atlas [param tex] and optional [param region]

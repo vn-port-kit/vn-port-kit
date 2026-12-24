@@ -31,16 +31,34 @@ installation, Windows executable, Wine, CrossOver, emulator or virtual machine.
 Compatibility tools are optional aids for observing the original only; a Wine
 run never establishes native Windows verification.
 
-### 4. Preserve game identity, rules and content faithfully
+### 4. Preserve game identity, rules and content faithfully (Strict UI Fidelity — No Redesign)
 Use the supplied original revision as the source of truth for story text,
 choices, branches, session/system flags (`sf.*`), endings, unlocks, artwork,
 audio, movies, resolution/aspect ratio, gameplay mechanics and distinctive UI
-(title screen, HUD, textbox, choices, menus, mini-games). **Design `game/` in
-Godot directly around the original's real structure** instead of flattening it
-into a generic template. When the original provides UI artwork, button strips,
-frames or layout coordinates, reconstruct them with textured Godot controls
-(`TextureButton` / `VNTextureButton` / `TextureRect` / `NinePatchRect`) rather
-than substituting generic Godot `Panel`/`Button`/`StyleBoxFlat` widgets.
+(title screen, HUD, textbox, choices, menus, mini-games).
+- **Reproduce, never redesign or "modernize".** Do NOT invent new screen
+  layouts, decorative cards/panels, rounded borders, gradients, extra padding,
+  reordered buttons, or "cleaner" menus when the original has UI art or layout
+  data. Generic web/modern UI design skills (`frontend-design`, `impeccable`,
+  `ui-ux-pro-max`, `visual-audit`) must **never** be used to restyle or
+  redesign original game UI.
+- **Reconstruct original UI directly from extracted assets and coordinates.**
+  When the original provides UI artwork, button strips, frames, embedded
+  image offsets (`offset_x`/`offset_y`), or layout coordinates, use textured
+  Godot controls (`TextureButton` / `VNTextureButton` / `TextureRect` /
+  `NinePatchRect`) placed at exact top-left pixel coordinates
+  (`VNTextureButton.place_exact`) rather than wrapping them in auto-layout
+  `VBoxContainer`/`HBoxContainer` or substituting generic Godot
+  `Panel`/`Button`/`StyleBoxFlat` widgets.
+- **Extract an explicit UI coordinate spec before building UI scenes.**
+  Record screen resolution, asset paths, atlas rects, embedded image offsets,
+  anchors/origins, z-order, and exact `(x, y, w, h)` in
+  `game/data/ui_layout.json` (or an equivalent data file) with provenance for
+  every coordinate (`extracted` | `measured_from_ref` | `approximated`). Do
+  not hardcode guessed magic-number coordinates in GDScript; whenever static
+  inspection cannot confirm layout, capture original reference screenshots
+  under `build/ref_captures/` (kept strictly local/uncommitted) or ask the
+  user for reference captures.
 
 ### 5. Keep `original/` read-only and reproducible
 - If `original/` contains no game files, ask the user to place them there and
@@ -56,13 +74,17 @@ than substituting generic Godot `Panel`/`Button`/`StyleBoxFlat` widgets.
 ### 6. Translate text embedded in UI images safely (`image-cli` always, NSFW-free)
 For every translated port, inventory text baked into buttons, menus, titles,
 settings, save/load screens and help graphics (including all button states), as
-well as any missing UI icons or port-added graphics:
-1. **Always use AI image generation/editing (`image-cli`)** for localizing
-   embedded UI text and generating missing icons/buttons/plates so typography
-   and visual craft match the original artwork. Use PIL/code strictly for
-   mechanical pre/post-processing (region cropping, resizing, alpha-mask
-   restoration, atlas reassembly). Keep prompts, inputs, and versioned outputs
-   reproducible.
+well as any genuinely absent port-only controls (such as a language switcher
+not present in the original):
+1. **Use `image-cli` strictly for localizing baked text or genuinely missing
+   port-only controls — never to replace or redesign existing original UI.**
+   Never fall back to `image-cli` or `game/assets/ui_custom/` to avoid parsing
+   original UI scripts, archives, or layout tables; document every file in
+   `game/assets/ui_custom/` with its justification in `game/PORT_NOTES.md`.
+   For localized text in original UI art, always use `image-cli` on isolated
+   crops (use PIL/code strictly for mechanical cropping, resizing, alpha-mask
+   restoration, and atlas reassembly). Keep prompts, inputs, and versioned
+   outputs reproducible.
 2. **Keep NSFW and sensitive artwork strictly out of `image-cli` requests.**
    AI image providers enforce strict safety filters: visually inspect every
    image/crop locally before sending it, and isolate clean UI-only crops via
@@ -96,7 +118,7 @@ reinvent tricky low-level plumbing on every port (see [docs/TOOLKIT.md](docs/TOO
 | `VNTextLabel` + `VNRubyEffect` | Pure-GDScript ruby (furigana) `RichTextLabel` with built-in ADV typewriter (`start_typing`/`finish_typing`/`[w]`/`[wc]`), read/unread colors, and outline/shadow style presets |
 | `VNText` | Neutral inline markup (`[ruby]`, `[br]`, `[w=N]`, `[wc]`, `[b]`, `[i]`, `[color]`, `[size]`, `[name]`, `[var=k]`) + safe bracket escaping + typing plans |
 | `VNLocalization` | Flat `<dir>/<locale>.json` loader, live switching, fallback chain, `__var.*` defaults, `missing_ids()`, and `ResourceLoader`-safe localized UI asset resolution (`resolve_asset` / `load_texture`) |
-| `VNTextureButton` | Thin `TextureButton` helper for 2/3/4-state strips (`apply_strip`), arbitrary atlas rects (`apply_regions`), `StyleBoxTexture` creation, localized textures, and localized tooltips |
+| `VNTextureButton` | Thin `TextureButton` helper for 2/3/4-state strips (`apply_strip`, with non-divisible strip warnings), arbitrary atlas rects (`apply_regions`), exact top-left pixel placement (`place_exact` / `apply_layout_rect`), `StyleBoxTexture` creation, localized textures, and localized tooltips |
 | `VNSettingsBinder` | Declarative bridge syncing `VNProfile` settings (text speed, instant display, outline/shadow, bus volumes & mutes, custom keys) live into `VNAudio`, `VNTextLabel`, and callbacks |
 | `VNViewportLayout` | Dynamic viewport/window layout switcher (e.g. `1280×720` ↔ `1280×900` dialogue outside screen, `4:3` ↔ `16:9`) with `safe_rect` alignment |
 | `VNStorage` | Atomic `.tmp`→rename UTF-8 JSON/text I/O using Unicode-safe `user://` paths |
@@ -105,7 +127,7 @@ reinvent tricky low-level plumbing on every port (see [docs/TOOLKIT.md](docs/TOO
 | `VNAudio` | Category buses (`BGM`, `BGS`, `SE`, `Voice`), crossfading BGM/BGS with `loop_offset`, one-shot SE pool + managed SE channels (loop/fade/live volume), multi-channel voices, full `export_state`/`restore_state`, and exit cleanup |
 | `VNFonts` | Cached locale-aware `SystemFont` chains (`ja`, `ko`, `zh`, `zh-Hant`, `en`), `bundled_with_fallback()` for UI/script fonts, `clear_cache()` auto-cleanup, and runtime `missing_chars()` glyph checks |
 | `VNRNG` | Deterministic serialisable PRNG |
-| `PortKit` + `PortSmokeRunner` | Non-intrusive autoload for isolated `--smoke` tests, auto-cleanup hooks (`register_cleanup` + auto `VNAudio` cleanup), `wait_until` / `poll_until` / `click_until` / `capture_when`, `--capture-only` fast mode, and real GPU `--capture-dir` screenshots |
+| `PortKit` + `PortSmokeRunner` | Non-intrusive autoload for isolated `--smoke` tests, auto-cleanup hooks (`register_cleanup` + auto `VNAudio` cleanup), `wait_until` / `poll_until` / `click_until` / `capture_when`, `--capture-only` fast mode, real GPU `--capture-dir` screenshots with automatic `.layout.json` dumps, and geometry assertions (`assert_rect`, `assert_in_viewport`, `assert_no_overlap`) |
 | `scaffold/` (`VNScreenStack`, `VNGalleryCatalog`, `VNSavePager`, `VNSettingsSchema`) | Opt-in headless controllers for Title↔ADV↔Overlays↔Gallery routing, paginated saves with overwrite checks, CG/scene/BGM/movie catalogs, and multi-tab config screens |
 
 Use whichever primitives fit the title; skip, wrap, or adapt any piece freely.
@@ -116,13 +138,17 @@ Use whichever primitives fit the title; skip, wrap, or adapt any piece freely.
 
 1. **Inspect statically in bulk and build the inventory first.** Identify
    engine, archives, encryption, encoding, script commands, expressions, asset
-   formats, resolution, audio loops, UI screens, options, shortcuts, gallery/extra
-   modes, endings, and gameplay rules. Before coding, record a checklist of
-   these items in `game/PORT_NOTES.md` and track each as
-   `implemented` / `verified` / `approximated` / `not implemented` (update
-   before every handoff; never trust stale handoff notes blindly — verify claims
-   against current code and tests). Run the original only to answer a specific
-   open question that static inspection cannot settle.
+   formats, resolution, audio loops, UI screens, UI coordinate/offset tables,
+   options, shortcuts, gallery/extra modes, endings, and gameplay rules.
+   Before coding, record a checklist of these items in `game/PORT_NOTES.md`
+   and extract UI layout coordinates into `game/data/ui_layout.json` (marking
+   each entry's provenance: `extracted` / `measured_from_ref` / `approximated`).
+   Track each item as `implemented` / `verified` / `approximated` /
+   `not implemented` (update before every handoff; never trust stale handoff
+   notes blindly — verify claims against current code and tests). When
+   original UI layout or rendering behavior is not completely unambiguous from
+   static inspection, capture original reference screenshots under
+   `build/ref_captures/` (kept strictly local) to ground alignment checks.
 2. **Design for the actual title.** Update `project.godot` (`config/name`,
    `custom_user_dir_name`, viewport width/height matching the original aspect
    ratio) and `export_presets.cfg` (bundle id, product name, output paths,
@@ -205,7 +231,14 @@ Use whichever primitives fit the title; skip, wrap, or adapt any piece freely.
      (`VNSaveStore.set_migrator`) when the save schema evolves;
    - language switching with zero missing texts or assets;
    - `await runner.capture("<screen_name>")` for every distinctive screen, menu,
-     overlay and locale you want visually checked.
+     overlay and locale you want visually checked (automatically emits
+     `<screen_name>.layout.json` alongside `<screen_name>.png`), plus
+     `runner.assert_rect(...)` / `runner.assert_in_viewport(...)` /
+     `runner.assert_no_overlap(...)` to mechanically catch coordinate drift;
+   - run `vnkit layout audit`, `vnkit layout annotate`, and `vnkit layout crops`
+     (plus `vnkit compare-images --overlay-out` whenever `build/ref_captures/`
+     exists) and inspect the annotated overlays and 2× widget crops — do not
+     rely on eyeballing full-screen PNGs alone.
 
 ### Essential commands
 
@@ -221,9 +254,14 @@ Use whichever primitives fit the title; skip, wrap, or adapt any piece freely.
 ./scripts/capture.sh --out build/captures --fast
 ./scripts/capture.sh --out build/captures --case <name> --exported
 
-# Check PNG non-blankness, decoder artifacts, or optional original-vs-port pixel diff
+# Check PNG non-blankness, decoder artifacts, or original-vs-port pixel diff & alignment overlay
 uv run --project tools vnkit inspect-image build/captures/title.png --check-artifacts --json
-uv run --project tools vnkit compare-images ref.png build/captures/title.png --diff-out build/diff.png
+uv run --project tools vnkit compare-images build/ref_captures/title.png build/captures/title.png --diff-out build/diff.png --overlay-out build/overlay.png
+
+# Mechanical UI layout audit, bounding-box overlay, and 2x zoomed widget crops
+uv run --project tools vnkit layout audit build/captures/title.layout.json --spec game/data/ui_layout.json --screen title --tolerance 2 --json
+uv run --project tools vnkit layout annotate build/captures/title.png build/captures/title.layout.json --spec game/data/ui_layout.json --screen title --out build/captures/title.annotated.png
+uv run --project tools vnkit layout crops build/captures/title.png build/captures/title.layout.json --out-dir build/captures/crops_title --scale 2
 
 # Localized UI atlas slice -> image-cli edit -> reassemble -> check & sheet
 uv run --project tools vnkit ui slice-regions --source game/assets/ui/cfg.png --regions tools/cfg_regions.json --out-dir build/ui_crops
@@ -252,9 +290,13 @@ uv run --project tools vnkit extract-xp3 original/data.xp3 build/extracted
 
 Before declaring a port complete:
 - `./scripts/verify.sh` passes with 0 Godot script errors and 0 `vnkit check` errors.
-- `./scripts/capture.sh` captures real rendered PNGs of every distinctive screen,
-  menu, dialog state and translated language; **visually inspect every PNG** for
-  clipping, font/ruby legibility, sprite framing and translated UI artwork.
+- `./scripts/capture.sh` captures real rendered PNGs and `.layout.json` dumps
+  of every distinctive screen, menu, dialog state and translated language;
+  run `vnkit layout audit` (0 unexpected errors), generate `vnkit layout annotate`
+  overlays and `vnkit layout crops` zoomed crops (plus `vnkit compare-images --overlay-out`
+  when original reference captures exist), and **visually inspect the annotated
+  overlays and zoomed crops** for coordinate drift, clipping, font/ruby
+  legibility, sprite framing and translated UI artwork.
 - `./scripts/export.sh` succeeds (including `codesign --verify --deep --strict`
   on macOS hosts) and each locally runnable target is smoke-tested natively in
   isolation (no access to `original/` or Wine). Remote OS targets (e.g. Windows

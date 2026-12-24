@@ -7,9 +7,12 @@ Examples::
     vnkit text import-csv translations.csv --data game/data [--strict]
     vnkit ui check --ui game/assets/ui [--default-locale ja] [--grid 1x3]
     vnkit ui sheet --ui game/assets/ui --locale ko --out build/ui_sheet_ko.png [--include-diff]
+    vnkit layout audit build/captures/title.layout.json --spec game/data/ui_layout.json --screen title
+    vnkit layout annotate build/captures/title.png build/captures/title.layout.json --out build/captures/title.annotated.png
+    vnkit layout crops build/captures/title.png build/captures/title.layout.json --out-dir build/captures/crops_title
     vnkit check-fonts --data game/data --fonts game/assets/fonts
     vnkit inspect-image build/captures/title.png --json
-    vnkit compare-images ref.png actual.png --diff-out diff.png
+    vnkit compare-images ref.png actual.png --diff-out diff.png --overlay-out overlay.png
     vnkit extract-xp3 game.xp3 extracted/
     vnkit pack-xp3 extracted/ game.xp3
 """
@@ -22,7 +25,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from . import __version__, assetcheck, check, fontcheck, imagediff, uiassets
+from . import __version__, assetcheck, check, fontcheck, imagediff, layoutcheck, uiassets
 from .texttable import export_csv, import_csv, load_tables
 from .xp3 import XP3Error, extract_xp3, pack_directory
 
@@ -98,6 +101,41 @@ def build_parser() -> argparse.ArgumentParser:
     pu_re.add_argument("--json", action="store_true", help="Emit structured JSON summary.")
     pu_re.set_defaults(func=_cmd_ui_reassemble)
 
+    # layout
+    p = sub.add_parser("layout", help="Audit runtime UI layout dumps, draw bounding-box overlays, and export zoomed widget crops.")
+    layout_sub = p.add_subparsers(dest="layout_command", required=True)
+    pl_a = layout_sub.add_parser("audit", help="Validate <screen>.layout.json against viewport bounds, overlaps, distortion, and optional ui_layout.json spec.")
+    pl_a.add_argument("layout", help="Path to <screen>.layout.json emitted by PortSmokeRunner.")
+    pl_a.add_argument("--spec", help="Optional extracted original ui_layout.json spec to compare against.")
+    pl_a.add_argument("--screen", default="", help="Screen key inside a multi-screen ui_layout.json spec.")
+    pl_a.add_argument("--tolerance", type=float, default=2.0, help="Allowed pixel delta for spec and bounds checks (default: 2.0).")
+    pl_a.add_argument("--aspect-tolerance", type=float, default=0.05, help="Allowed relative aspect-ratio drift for textures (default: 0.05).")
+    pl_a.add_argument("--overlap-tolerance", type=float, default=2.0, help="Allowed interactive sibling overlap in pixels (default: 2.0).")
+    pl_a.add_argument("--json", action="store_true", help="Emit structured JSON diagnostics.")
+    pl_a.set_defaults(func=_cmd_layout_audit)
+
+    pl_an = layout_sub.add_parser("annotate", help="Render bounding-box and spec-delta overlays onto a captured PNG.")
+    pl_an.add_argument("image", help="Captured PNG path.")
+    pl_an.add_argument("layout", help="Matching <screen>.layout.json path.")
+    pl_an.add_argument("--out", required=True, help="Output annotated PNG path.")
+    pl_an.add_argument("--spec", help="Optional extracted original ui_layout.json spec.")
+    pl_an.add_argument("--screen", default="", help="Screen key inside a multi-screen ui_layout.json spec.")
+    pl_an.add_argument("--tolerance", type=float, default=2.0, help="Allowed pixel delta (default: 2.0).")
+    pl_an.add_argument("--json", action="store_true", help="Emit structured JSON summary.")
+    pl_an.set_defaults(func=_cmd_layout_annotate)
+
+    pl_c = layout_sub.add_parser("crops", help="Export zoomed 1:1 widget crops (optionally [REF | PORT | OVERLAY]) for pixel inspection.")
+    pl_c.add_argument("image", help="Captured PNG path.")
+    pl_c.add_argument("layout", help="Matching <screen>.layout.json path.")
+    pl_c.add_argument("--out-dir", required=True, help="Output directory for zoomed widget crop PNGs.")
+    pl_c.add_argument("--ref", help="Optional original reference PNG for [REF | PORT | OVERLAY] side-by-side crops.")
+    pl_c.add_argument("--scale", type=int, default=2, help="Integer nearest-neighbor magnification factor (1..6, default: 2).")
+    pl_c.add_argument("--padding", type=int, default=12, help="Padding pixels around each widget (default: 12).")
+    pl_c.add_argument("--max-crops", type=int, default=32, help="Maximum widgets to export (default: 32).")
+    pl_c.add_argument("--only-interactive", action="store_true", help="Export only interactive buttons/controls.")
+    pl_c.add_argument("--json", action="store_true", help="Emit structured JSON summary.")
+    pl_c.set_defaults(func=_cmd_layout_crops)
+
     # assets
     p = sub.add_parser("assets", help="Inspect asset sizes and heuristic unreferenced asset candidates.")
     assets_sub = p.add_subparsers(dest="assets_command", required=True)
@@ -132,9 +170,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("reference", help="Reference PNG path.")
     p.add_argument("actual", help="Actual PNG path.")
     p.add_argument("--pixel-tolerance", type=int, default=0, help="Per-channel tolerance (0..255).")
+    p.add_argument("--region", help="Optional sub-region 'x,y,w,h' to compare (ignores outside pixels).")
     p.add_argument("--max-mae", type=float, help="Fail with exit 1 if MAE exceeds this value.")
     p.add_argument("--max-diff-ratio", type=float, help="Fail with exit 1 if diff ratio exceeds this value.")
     p.add_argument("--diff-out", help="Optional path to write a visual diff PNG.")
+    p.add_argument("--overlay-out", help="Optional path to write a red/cyan registration overlay PNG.")
     p.add_argument("--json", action="store_true", help="Emit structured JSON output.")
     p.set_defaults(func=_cmd_compare_images)
 
@@ -288,6 +328,73 @@ def _cmd_ui_reassemble(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_layout_audit(args: argparse.Namespace) -> int:
+    report = layoutcheck.audit_layout(
+        Path(args.layout),
+        spec_path=Path(args.spec) if args.spec else None,
+        screen=args.screen,
+        tolerance_px=args.tolerance,
+        aspect_tolerance=args.aspect_tolerance,
+        overlap_tolerance_px=args.overlap_tolerance,
+    )
+    if args.json:
+        print(json.dumps({"ok": report.ok, **asdict(report)}, ensure_ascii=False))
+        return int(not report.ok)
+    for w in report.warnings:
+        print(f"warning: [{w.kind}] {w.message}", file=sys.stderr)
+    for e in report.errors:
+        print(f"error: [{e.kind}] {e.message}", file=sys.stderr)
+    if report.errors:
+        print(
+            f"layout audit failed: {len(report.errors)} error(s), {len(report.warnings)} warning(s) "
+            f"({report.node_count} nodes, {report.spec_checked} spec checked)"
+        )
+        return 1
+    print(
+        f"layout audit ok: {len(report.warnings)} warning(s) "
+        f"({report.node_count} nodes, {report.spec_checked} spec checked)"
+    )
+    return 0
+
+
+def _cmd_layout_annotate(args: argparse.Namespace) -> int:
+    summary = layoutcheck.annotate_layout(
+        Path(args.image),
+        Path(args.layout),
+        Path(args.out),
+        spec_path=Path(args.spec) if args.spec else None,
+        screen=args.screen,
+        tolerance_px=args.tolerance,
+    )
+    if args.json:
+        print(json.dumps({"ok": summary["errors"] == 0, **summary}, ensure_ascii=False))
+    else:
+        print(
+            f"annotated -> {summary['out']} ({summary['boxes_drawn']} boxes, "
+            f"{summary['spec_boxes_drawn']} spec, {summary['errors']} error(s), "
+            f"{summary['warnings']} warning(s))"
+        )
+    return 0
+
+
+def _cmd_layout_crops(args: argparse.Namespace) -> int:
+    summary = layoutcheck.export_layout_crops(
+        Path(args.image),
+        Path(args.layout),
+        Path(args.out_dir),
+        ref_path=Path(args.ref) if args.ref else None,
+        scale=args.scale,
+        padding=args.padding,
+        max_crops=args.max_crops,
+        only_interactive=bool(args.only_interactive),
+    )
+    if args.json:
+        print(json.dumps({"ok": True, **summary}, ensure_ascii=False))
+    else:
+        print(f"crops -> {args.out_dir} ({summary['count']} widget crop(s))")
+    return 0
+
+
 def _cmd_assets_audit(args: argparse.Namespace) -> int:
     report = assetcheck.audit_assets(
         Path(args.root),
@@ -359,11 +466,15 @@ def _cmd_inspect_image(args: argparse.Namespace) -> int:
 
 def _cmd_compare_images(args: argparse.Namespace) -> int:
     diff_out = Path(args.diff_out) if args.diff_out else None
+    overlay_out = Path(args.overlay_out) if getattr(args, "overlay_out", None) else None
+    region = imagediff.parse_region(args.region) if getattr(args, "region", None) else None
     metrics = imagediff.compare_png(
         Path(args.reference),
         Path(args.actual),
         pixel_tolerance=args.pixel_tolerance,
+        region=region,
         diff_out=diff_out,
+        overlay_out=overlay_out,
     )
     ok = bool(metrics["dimensions_match"])
     if ok and args.max_mae is not None and metrics["mae"] is not None and metrics["mae"] > args.max_mae:

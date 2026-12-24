@@ -92,6 +92,46 @@ def test_compare_images_cli(tmp_path, capsys):
     assert payload["ok"] is False
 
 
+def test_compare_images_region_and_overlay(tmp_path, capsys):
+    ref = tmp_path / "ref.png"
+    act = tmp_path / "act.png"
+    ov = tmp_path / "overlay.png"
+    # 4x2 image: top row identical, bottom-right pixel shifted/different.
+    ref_px = bytearray([40, 40, 40, 255] * 8)
+    act_px = bytearray(ref_px)
+    # Change (3, 1) -> bright white in actual, dark in ref.
+    off = (1 * 4 + 3) * 4
+    act_px[off:off + 4] = bytes([240, 240, 240, 255])
+    imagediff.write_png_rgba(ref, 4, 2, bytes(ref_px))
+    imagediff.write_png_rgba(act, 4, 2, bytes(act_px))
+
+    # Comparing top row region (0,0,4,1) ignores the difference at (3,1).
+    assert cli_main([
+        "compare-images", str(ref), str(act),
+        "--region", "0,0,4,1",
+        "--max-mae", "0",
+        "--json",
+    ]) == 0
+    top = json.loads(capsys.readouterr().out)
+    assert top["ok"] is True and top["diff_pixels"] == 0 and top["region"] == [0, 0, 4, 1]
+
+    # Full comparison with --overlay-out highlights (3,1) in red (R=lum_act, G/B=lum_ref).
+    assert cli_main([
+        "compare-images", str(ref), str(act),
+        "--overlay-out", str(ov),
+        "--json",
+    ]) == 0
+    full = json.loads(capsys.readouterr().out)
+    assert full["diff_pixels"] == 1
+    assert ov.is_file()
+    ow, oh, orgba = imagediff.decode_png_rgba(ov)
+    assert (ow, oh) == (4, 2)
+    # Pixel (0,0) matched -> neutral gray
+    assert orgba[0] == orgba[1] == orgba[2]
+    # Pixel (3,1) differed -> actual brighter than ref => R > G == B
+    assert orgba[off] > orgba[off + 1] and orgba[off + 1] == orgba[off + 2]
+
+
 def test_inspect_png_detects_blank_and_rendered(tmp_path):
     uniform = tmp_path / "uniform.png"
     transparent = tmp_path / "transparent.png"

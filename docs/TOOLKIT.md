@@ -18,8 +18,9 @@ from any scene under `game/`.
   - `text(id, loc = "") -> String`, `has(id, loc = "") -> bool`, `var_defaults() -> Dictionary` (`__var.<key>` entries), `missing_ids() -> PackedStringArray`.
   - Localized UI/asset resolution (uses `ResourceLoader.exists()` for exported `.pck` safety): `setup_ui_assets(ui_dir)`, `resolve_asset(rel_path, loc = "", base_dir = "")`, `has_asset(...)`, `load_texture(...)` — checks `<ui_dir>/<locale>/<rel>` → `<ui_dir>/<default_locale>/<rel>` → `<ui_dir>/<rel>`.
 - **`VNTextureButton`** (`addons/vnkit/vn_texture_button.gd`)
-  - `TextureButton` helper for slicing original multi-state UI button strips (2-, 3-, or 4-state horizontal or vertical) or arbitrary atlas rectangles into `AtlasTexture`s.
+  - `TextureButton` helper for slicing original multi-state UI button strips (2-, 3-, or 4-state horizontal or vertical, warning via `VNLog.warn` if dimensions are not evenly divisible by `state_count`) or arbitrary atlas rectangles into `AtlasTexture`s.
   - `apply_strip(tex, state_count = 3, horizontal = true)`, `apply_regions(tex, {normal, hover, pressed, disabled, focused})`, `VNTextureButton.make_stylebox(tex, region, margins)`.
+  - `place_exact(pos, explicit_size = Vector2.ZERO, origin = Vector2.ZERO)` and `apply_layout_rect(rect)` lock anchors to top-left `(0,0,0,0)` and apply exact pixel placement (with optional engine-origin conversion such as bottom-center `Vector2(0.5, 1.0)`).
   - `bind_localized_strip(...)`, `bind_localized_regions(...)`, and `bind_tooltip(text_id, loc)` auto-refresh on `VNLocalization.locale_changed` and disconnect cleanly on `_exit_tree()`.
 - **`VNText`** (`addons/vnkit/vn_text.gd`)
   - Neutral markup: `[br]`, `[w=300]` / `[w]`, `[wc]`, `[ruby=reading]base[/ruby]`, `[b]`, `[i]`, `[color=#rrggbb]`, `[size=32]`, `[name]`, `[var=key]`, `\[`/`\]`, `[lb]`/`[rb]`/`[bs]`.
@@ -104,10 +105,11 @@ func port_smoke(runner: PortSmokeRunner) -> void:
 - `is_headless()`, `is_capture_mode()`, `is_capture_only()` (`scripts/capture.sh --fast`)
 - `wants_case(name) -> bool`
 - `heartbeat(timeout_sec := 180.0)` — extends watchdog during long runs
-- `assert_true`, `assert_false`, `assert_eq`, `fail`, `pass_case(name)`
+- `assert_true`, `assert_false`, `assert_eq`, `assert_rect(node, expected, tolerance_px := 1.0, label := "")`, `assert_in_viewport(root_or_nodes, margin_px := 0.0, label := "")`, `assert_no_overlap(nodes, tolerance_px := 1.0, label := "")`, `fail`, `pass_case(name)`
 - `await runner.wait_frames(n := 1)`, `await runner.wait_seconds(sec)`, `await runner.poll_until(predicate, timeout_sec := 5.0) -> bool` (non-failing soft wait), `await runner.wait_until(predicate, timeout_sec := 5.0, message := "") -> bool`
 - `await runner.press_action(action)`, `await runner.press_key(keycode)`, `await runner.click(pos)`, `await runner.click_until(pos, predicate, retries := 3, wait_sec := 1.0) -> bool`
-- `await runner.capture(name, settle_sec := 0.12)` — captures GPU viewport PNG when `--capture-dir` is active (no-op in headless `--smoke`)
+- `runner.dump_layout(root := null) -> Dictionary` / `runner.capture_layout(name, root := null) -> String` — snapshots live visible `Control` and `Sprite2D` global rects, texture sizes, atlas regions, anchors, and interactive flags into `<capture_dir>/<name>.layout.json`
+- `await runner.capture(name, settle_sec := 0.12, layout_root := null)` — captures GPU viewport PNG + matching `<name>.layout.json` when `--capture-dir` is active (no-op in headless `--smoke`)
 - `await runner.capture_when(name, predicate, timeout_sec := 5.0, settle_sec := 0.12)` — waits for `predicate` in both headless and GPU runs, then captures
 
 ---
@@ -124,11 +126,14 @@ Standard library only at runtime (Python 3.11+, run via `uv run --project tools 
 | `vnkit ui check --ui game/assets/ui [--default-locale ja] [--grid 1x3] [--json]` | Checks localized UI PNGs (`ui/<locale>/...` or `ui/<base> + ui/<locale>/...`) for exact dimensions, non-blank output, alpha-flattening regressions, and optional grid frames. |
 | `vnkit ui sheet --ui game/assets/ui --locale ko --out sheet.png [--include-diff] [--json]` | Renders a checkerboard-backed `[original \| localized \| diff]` contact sheet PNG for visual review. |
 | `vnkit ui slice-regions --source atlas.png --regions regions.json --out-dir crops/` | Crops named `{name, x, y, w, h}` regions from an original UI atlas PNG for visual review and `image-cli` localization. |
-| `vnkit ui reassemble --source atlas.png --regions regions.json --edits-dir edits/ --out localized.png` | Pastes `image-cli` localized crops back into a copy of the original atlas (auto-resizes mismatched resolutions and honors `preserve_alpha_mask`). |
+| `vnkit ui reassemble --source atlas.png --regions regions.json --edits-dir edits/ --out localized.png` | Pastes `image-cli` localized crops back into a copy of a UI atlas (auto-resizes mismatched resolutions and honors `preserve_alpha_mask`). |
+| `vnkit layout audit <screen>.layout.json [--spec game/data/ui_layout.json] [--screen <name>] [--tolerance 2] [--json]` | Mechanically checks runtime UI node geometry against viewport bounds, interactive overlaps, texture aspect-ratio distortion, and optional extracted `ui_layout.json` coordinates (reporting exact `dx, dy, dw, dh` pixel deltas). |
+| `vnkit layout annotate <screen>.png <screen>.layout.json --out annotated.png [--spec ui_layout.json] [--screen <name>]` | Renders bounding-box overlays (green = ok, red = error + delta label, amber = warning, dashed cyan = expected spec box) onto a capture PNG so subtle pixel shifts cannot be missed visually. |
+| `vnkit layout crops <screen>.png <screen>.layout.json --out-dir crops/ [--ref ref.png] [--scale 2]` | Exports nearest-neighbor zoomed widget crops (or `[REF \| PORT \| OVERLAY]` 3-panel strips when `--ref` is provided) to defeat full-screen downsampling blindness during visual review. |
 | `vnkit assets audit [--root .] [--top 15] [--json]` | Reports asset size breakdown by category/extension, largest files, and heuristic unreferenced asset candidates. |
 | `vnkit check-fonts --data game/data --fonts game/assets/fonts [--config fonts.json] [--locales ja,ko] [--json]` | Inspects bundled TTF/OTF/TTC `cmap` coverage against rendered text (including ruby readings) in `text/<locale>.json`, honoring optional `fonts.json` (`allow_system_fallback`, per-font `locales`, `scope: "ui"`, `key_prefixes`, `ignore`). |
 | `vnkit inspect-image <png> [--allow-uniform] [--check-artifacts] [--json]` | Decodes PNG (stdlib only), verifies non-blank rendered dimensions, and optionally checks for RLE streaking / horizontal stripe decoder artifacts. |
-| `vnkit compare-images <ref.png> <actual.png> [--max-mae N] [--diff-out diff.png] [--json]` | Computes pixel MAE, RMSE, diff ratio, similarity and optional diff PNG. |
+| `vnkit compare-images <ref.png> <actual.png> [--region x,y,w,h] [--max-mae N] [--diff-out diff.png] [--overlay-out overlay.png] [--json]` | Computes pixel MAE, RMSE, diff ratio, similarity (optionally scoped to `--region`), diff PNG, and red/cyan alignment overlay PNG. |
 | `vnkit extract-xp3 <archive.xp3> <out_dir>` | Stream-extracts a standard unencrypted KiriKiri XP3 archive. |
 | `vnkit pack-xp3 <src_dir> <out.xp3> [--no-compress]` | Packs a directory into a deterministic standard XP3 archive. |
 

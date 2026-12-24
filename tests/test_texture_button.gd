@@ -135,3 +135,27 @@ func test_bind_localized_strip_refreshes_on_locale_change_and_disconnects_on_exi
 	tree.root.remove_child(btn)
 	assert_eq(loc.locale_changed.get_connections().size(), 0)
 	btn.free()
+
+
+func test_place_exact_apply_layout_rect_and_origin_conversion() -> void:
+	var btn := VNTextureButton.new()
+	var tex: ImageTexture = _make_strip_texture(90, 30)
+	btn.apply_strip(tex, 3, true)
+
+	# Native texture size (30x30) with bottom-center origin (0.5, 1.0) at (200, 400).
+	btn.place_exact(Vector2(200, 400), Vector2.ZERO, Vector2(0.5, 1.0))
+	assert_eq(btn.anchor_left, 0.0)
+	assert_eq(btn.anchor_top, 0.0)
+	assert_eq(btn.anchor_right, 0.0)
+	assert_eq(btn.anchor_bottom, 0.0)
+	assert_eq(btn.position, Vector2(185, 370))
+	assert_eq(btn.size, Vector2(30, 30))
+	assert_false(btn.ignore_texture_size)
+
+	# Explicit layout rect locks size and stretch_mode.
+	btn.apply_layout_rect(Rect2(64, 128, 120, 48))
+	assert_eq(btn.position, Vector2(64, 128))
+	assert_eq(btn.size, Vector2(120, 48))
+	assert_true(btn.ignore_texture_size)
+	assert_eq(btn.stretch_mode, TextureButton.STRETCH_SCALE)
+	btn.free()

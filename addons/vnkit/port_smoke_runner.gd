@@ -247,8 +247,9 @@ func click_until(
 
 
 ## Captures the live GPU viewport to `<capture_dir>/<name>.png` when launched
-## via `scripts/capture.sh` (`--capture-dir=...`). No-op during headless smoke.
-func capture(name: String, settle_sec: float = 0.12) -> String:
+## via `scripts/capture.sh` (`--capture-dir=...`) and emits a matching
+## `<capture_dir>/<name>.layout.json` node geometry dump. No-op during headless smoke.
+func capture(name: String, settle_sec: float = 0.12, layout_root: Node = null) -> String:
 	if capture_dir == "" or tree == null:
 		return ""
 	heartbeat()
@@ -274,13 +275,304 @@ func capture(name: String, settle_sec: float = 0.12) -> String:
 	if err != OK:
 		fail("capture(%s): failed to write %s (error %d)" % [name, file_path, err])
 		return ""
-	captures.append({
+	var layout_path: String = capture_layout(name, layout_root)
+	var entry: Dictionary = {
 		"name": name,
 		"file": file_path,
 		"width": img.get_width(),
 		"height": img.get_height(),
-	})
+	}
+	if layout_path != "":
+		entry["layout_file"] = layout_path
+	captures.append(entry)
 	return file_path
+
+
+## Writes `<capture_dir>/<name>.layout.json` describing visible UI controls and
+## sprites under [param root] (default: `tree.current_scene`). Returns `""` when
+## `--capture-dir` is not active.
+func capture_layout(name: String, root: Node = null) -> String:
+	if capture_dir == "":
+		return ""
+	var dump: Dictionary = dump_layout(root)
+	if dump.is_empty():
+		return ""
+	VNStorage.ensure_dir(capture_dir)
+	var layout_path: String = ProjectSettings.globalize_path(capture_dir).path_join(safe_name(name) + ".layout.json")
+	if not VNStorage.write_json(layout_path, dump, true):
+		fail("capture_layout(%s): failed to write %s" % [name, layout_path])
+		return ""
+	return layout_path
+
+
+## Snapshots visible UI (`Control`) and 2D (`Sprite2D`) geometry under [param root]
+## (default: `tree.current_scene`) for mechanical alignment auditing (`vnkit layout audit`).
+func dump_layout(root: Node = null) -> Dictionary:
+	var active_tree: SceneTree = _active_tree()
+	var target: Node = root
+	if target == null and active_tree != null:
+		target = active_tree.current_scene
+	if target == null:
+		return {}
+	var vp_size: Vector2 = _viewport_size()
+	var nodes: Array[Dictionary] = []
+	_collect_layout_nodes(target, target, nodes)
+	return {
+		"viewport": [_round2(vp_size.x), _round2(vp_size.y)],
+		"root": str(target.name),
+		"nodes": nodes,
+	}
+
+
+## Returns the axis-aligned global bounding [Rect2] for a [Control] or [Sprite2D].
+static func node_global_rect(node: Node) -> Rect2:
+	if node == null or not is_instance_valid(node):
+		return Rect2()
+	if node is Control:
+		return (node as Control).get_global_rect()
+	if node is Sprite2D:
+		var spr: Sprite2D = node as Sprite2D
+		var local_rect: Rect2 = spr.get_rect()
+		var xf: Transform2D = spr.get_global_transform()
+		var p0: Vector2 = xf * local_rect.position
+		var p1: Vector2 = xf * Vector2(local_rect.end.x, local_rect.position.y)
+		var p2: Vector2 = xf * Vector2(local_rect.position.x, local_rect.end.y)
+		var p3: Vector2 = xf * local_rect.end
+		var min_x: float = minf(minf(p0.x, p1.x), minf(p2.x, p3.x))
+		var min_y: float = minf(minf(p0.y, p1.y), minf(p2.y, p3.y))
+		var max_x: float = maxf(maxf(p0.x, p1.x), maxf(p2.x, p3.x))
+		var max_y: float = maxf(maxf(p0.y, p1.y), maxf(p2.y, p3.y))
+		return Rect2(min_x, min_y, max_x - min_x, max_y - min_y)
+	return Rect2()
+
+
+## Asserts that [param node]'s live rendered global rect matches [param expected]
+## within [param tolerance_px] on every component (`x, y, w, h`).
+func assert_rect(node: Node, expected: Rect2, tolerance_px: float = 1.0, label: String = "") -> bool:
+	var tag: String = label if label != "" else (str(node.name) if node != null else "<null>")
+	if node == null or not is_instance_valid(node):
+		fail("assert_rect(%s): node is null or freed" % tag)
+		return false
+	if node is CanvasItem and not (node as CanvasItem).is_visible_in_tree():
+		fail("assert_rect(%s): node is not visible in tree" % tag)
+		return false
+	var actual: Rect2 = node_global_rect(node)
+	var dx: float = actual.position.x - expected.position.x
+	var dy: float = actual.position.y - expected.position.y
+	var dw: float = actual.size.x - expected.size.x
+	var dh: float = actual.size.y - expected.size.y
+	if absf(dx) > tolerance_px or absf(dy) > tolerance_px or absf(dw) > tolerance_px or absf(dh) > tolerance_px:
+		fail(
+			"assert_rect(%s): actual=(%.1f, %.1f, %.1f, %.1f) expected=(%.1f, %.1f, %.1f, %.1f) delta=(%+.1f, %+.1f, %+.1f, %+.1f) tol=%.1f"
+			% [
+				tag,
+				actual.position.x, actual.position.y, actual.size.x, actual.size.y,
+				expected.position.x, expected.position.y, expected.size.x, expected.size.y,
+				dx, dy, dw, dh, tolerance_px,
+			]
+		)
+		return false
+	return true
+
+
+## Asserts that all visible visual/UI nodes in [param root_or_nodes] (a single [Node]
+## subtree or an [Array] of [Node]s) lie within the active viewport bounds.
+func assert_in_viewport(root_or_nodes: Variant, margin_px: float = 0.0, label: String = "", viewport_override: Vector2 = Vector2.ZERO) -> bool:
+	var vp: Vector2 = viewport_override if (viewport_override.x > 0.0 and viewport_override.y > 0.0) else _viewport_size()
+	var targets: Array[Node] = []
+	if root_or_nodes is Array:
+		for item in root_or_nodes:
+			if item is Node:
+				targets.append(item as Node)
+	elif root_or_nodes is Node:
+		_collect_visible_geometry_nodes(root_or_nodes as Node, targets)
+	else:
+		fail("assert_in_viewport(%s): expected Node or Array of Nodes" % label)
+		return false
+
+	var ok: bool = true
+	for n in targets:
+		if not is_instance_valid(n):
+			continue
+		if n is CanvasItem and not (n as CanvasItem).is_visible_in_tree():
+			continue
+		var r: Rect2 = node_global_rect(n)
+		if r.size.x <= 0.0 or r.size.y <= 0.0:
+			continue
+		if r.position.x < -margin_px or r.position.y < -margin_px or r.end.x > vp.x + margin_px or r.end.y > vp.y + margin_px:
+			var prefix: String = ("%s/" % label) if label != "" else ""
+			fail(
+				"assert_in_viewport(%s%s): rect=(%.1f, %.1f, %.1f, %.1f) exceeds viewport (%.1f x %.1f, margin=%.1f)"
+				% [prefix, str(n.name), r.position.x, r.position.y, r.size.x, r.size.y, vp.x, vp.y, margin_px]
+			)
+			ok = false
+	return ok
+
+
+## Asserts that no pair of visible nodes in [param nodes] overlaps by more than
+## [param tolerance_px] in both axes.
+func assert_no_overlap(nodes: Array, tolerance_px: float = 1.0, label: String = "") -> bool:
+	var rects: Array[Dictionary] = []
+	for item in nodes:
+		if not (item is Node) or not is_instance_valid(item):
+			continue
+		var n: Node = item as Node
+		if n is CanvasItem and not (n as CanvasItem).is_visible_in_tree():
+			continue
+		var r: Rect2 = node_global_rect(n)
+		if r.size.x <= 0.0 or r.size.y <= 0.0:
+			continue
+		rects.append({"name": str(n.name), "rect": r})
+
+	var ok: bool = true
+	for i in range(rects.size()):
+		var a_rect: Rect2 = rects[i]["rect"]
+		var a_name: String = rects[i]["name"]
+		for j in range(i + 1, rects.size()):
+			var b_rect: Rect2 = rects[j]["rect"]
+			var b_name: String = rects[j]["name"]
+			var inter: Rect2 = a_rect.intersection(b_rect)
+			if inter.size.x > tolerance_px and inter.size.y > tolerance_px:
+				var prefix: String = ("%s: " % label) if label != "" else ""
+				fail(
+					"assert_no_overlap(%s%s vs %s): overlap=(%.1f x %.1f at %.1f, %.1f)"
+					% [prefix, a_name, b_name, inter.size.x, inter.size.y, inter.position.x, inter.position.y]
+				)
+				ok = false
+	return ok
+
+
+func _active_tree() -> SceneTree:
+	if tree != null:
+		return tree
+	return Engine.get_main_loop() as SceneTree
+
+
+func _viewport_size() -> Vector2:
+	var active_tree: SceneTree = _active_tree()
+	if active_tree != null and active_tree.root != null:
+		var r: Rect2 = active_tree.root.get_visible_rect()
+		if r.size.x > 0.0 and r.size.y > 0.0:
+			return r.size
+	return Vector2(
+		float(ProjectSettings.get_setting("display/window/size/viewport_width", 1280)),
+		float(ProjectSettings.get_setting("display/window/size/viewport_height", 720)),
+	)
+
+
+static func _round2(v: float) -> float:
+	return snappedf(v, 0.01)
+
+
+static func _extract_texture_info(tex: Texture2D) -> Dictionary:
+	if tex == null:
+		return {}
+	if tex is AtlasTexture:
+		var atlas: AtlasTexture = tex as AtlasTexture
+		var reg: Rect2 = atlas.region
+		var info: Dictionary = {
+			"texture_size": [_round2(reg.size.x), _round2(reg.size.y)],
+			"region_rect": [_round2(reg.position.x), _round2(reg.position.y), _round2(reg.size.x), _round2(reg.size.y)],
+		}
+		if atlas.atlas != null:
+			if atlas.atlas.resource_path != "":
+				info["texture_path"] = atlas.atlas.resource_path
+			info["atlas_size"] = [atlas.atlas.get_width(), atlas.atlas.get_height()]
+		return info
+	var out: Dictionary = {
+		"texture_size": [tex.get_width(), tex.get_height()],
+	}
+	if tex.resource_path != "":
+		out["texture_path"] = tex.resource_path
+	return out
+
+
+static func _collect_visible_geometry_nodes(node: Node, out: Array[Node]) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	if node is CanvasItem and not (node as CanvasItem).is_visible_in_tree():
+		return
+	if node is Control or node is Sprite2D:
+		out.append(node)
+	for child in node.get_children():
+		_collect_visible_geometry_nodes(child, out)
+
+
+static func _collect_layout_nodes(root: Node, node: Node, out: Array[Dictionary]) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	if node is CanvasItem and not (node as CanvasItem).is_visible_in_tree():
+		return
+
+	if node is Control:
+		var ctrl: Control = node as Control
+		var r: Rect2 = ctrl.get_global_rect()
+		var item: Dictionary = {
+			"name": str(ctrl.name),
+			"path": str(ctrl.name) if ctrl == root else str(root.get_path_to(ctrl)),
+			"class": ctrl.get_class(),
+			"rect": [_round2(r.position.x), _round2(r.position.y), _round2(r.size.x), _round2(r.size.y)],
+			"z_index": ctrl.z_index,
+			"scale": [_round2(ctrl.scale.x), _round2(ctrl.scale.y)],
+			"anchors": [_round2(ctrl.anchor_left), _round2(ctrl.anchor_top), _round2(ctrl.anchor_right), _round2(ctrl.anchor_bottom)],
+			"clip_contents": ctrl.clip_contents,
+			"interactive": ctrl is BaseButton,
+			"mouse_filter": ctrl.mouse_filter,
+		}
+		if ctrl is BaseButton:
+			item["disabled"] = (ctrl as BaseButton).disabled
+		if ctrl is TextureButton:
+			var tb: TextureButton = ctrl as TextureButton
+			item["stretch_mode"] = tb.stretch_mode
+			item["ignore_texture_size"] = tb.ignore_texture_size
+			item.merge(_extract_texture_info(tb.texture_normal), true)
+		elif ctrl is TextureRect:
+			var tr: TextureRect = ctrl as TextureRect
+			item["stretch_mode"] = tr.stretch_mode
+			item["expand_mode"] = tr.expand_mode
+			item.merge(_extract_texture_info(tr.texture), true)
+		elif ctrl is NinePatchRect:
+			var np: NinePatchRect = ctrl as NinePatchRect
+			item.merge(_extract_texture_info(np.texture), true)
+		elif ctrl is Label:
+			var lbl_text: String = (ctrl as Label).text.strip_edges()
+			if lbl_text != "":
+				item["text"] = lbl_text.left(80)
+		elif ctrl is Button:
+			var btn_text: String = (ctrl as Button).text.strip_edges()
+			if btn_text != "":
+				item["text"] = btn_text.left(80)
+		elif ctrl is RichTextLabel:
+			var rtl_text: String = (ctrl as RichTextLabel).get_parsed_text().strip_edges()
+			if rtl_text != "":
+				item["text"] = rtl_text.left(80)
+		out.append(item)
+	elif node is Sprite2D:
+		var spr: Sprite2D = node as Sprite2D
+		var sr: Rect2 = node_global_rect(spr)
+		var sitem: Dictionary = {
+			"name": str(spr.name),
+			"path": str(spr.name) if spr == root else str(root.get_path_to(spr)),
+			"class": spr.get_class(),
+			"rect": [_round2(sr.position.x), _round2(sr.position.y), _round2(sr.size.x), _round2(sr.size.y)],
+			"z_index": spr.z_index,
+			"scale": [_round2(spr.scale.x), _round2(spr.scale.y)],
+			"centered": spr.centered,
+			"offset": [_round2(spr.offset.x), _round2(spr.offset.y)],
+			"interactive": false,
+		}
+		if spr.region_enabled:
+			var rr: Rect2 = spr.region_rect
+			sitem["region_rect"] = [_round2(rr.position.x), _round2(rr.position.y), _round2(rr.size.x), _round2(rr.size.y)]
+			sitem["texture_size"] = [_round2(rr.size.x), _round2(rr.size.y)]
+			if spr.texture != null and spr.texture.resource_path != "":
+				sitem["texture_path"] = spr.texture.resource_path
+		else:
+			sitem.merge(_extract_texture_info(spr.texture), true)
+		out.append(sitem)
+
+	for child in node.get_children():
+		_collect_layout_nodes(root, child, out)
 
 
 static func safe_name(value: String) -> String:
